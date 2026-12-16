@@ -6,6 +6,20 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
+### Added
+- **MIT licence.** `LICENSE` (MIT, Copyright (c) 2026 Get-Sybers), a licence section in the README
+  and `THIRD_PARTY_NOTICES.md`, which reproduces the licences of VMkatz (MIT), Apple's lzfse
+  (BSD-3-Clause) and Homebrew's test fixtures (BSD-2-Clause). The `structlint` warning for a
+  missing `LICENSE` clears.
+
+### Changed
+- Dependencies: `github.com/Get-Sybers/gopinfo` v0.2.1 to v0.3.0 and `github.com/hanwen/go-fuse/v2`
+  v2.11.0 to v2.12.1.
+
+## [0.4.0] - 2026-10-19
+
 ### Added
 - **Evidence-asset identity in the manifest and `identify`.** gomount already
   read, but dropped, several disk/volume/image identifiers; they now surface so
@@ -134,7 +148,9 @@ this and the earlier tags.
 
 ## [0.1.0] - 2026-09-28
 
-[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Get-Sybers/gomount/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/Get-Sybers/gomount/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Get-Sybers/gomount/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Get-Sybers/gomount/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Get-Sybers/gomount/compare/v0.2.0...v0.2.1
