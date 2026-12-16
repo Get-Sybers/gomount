@@ -273,3 +273,9 @@ checkout.
   SKIP path**: given `ntfs-3g` (for the fixture builders) it must reach a
   verdict, in CI included. It asserts `ls -l` (exact size), byte-identical
   `cat`, sane `stat`, `stream --jsonl` records, and the sha256 proof.
+
+## Licence
+
+gomount is released under the [MIT licence](LICENSE). The code and fixtures it carries from VMkatz
+(MIT), Apple's lzfse (BSD-3) and Homebrew's test fixtures (BSD-2) keep their own licences, reproduced
+in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
