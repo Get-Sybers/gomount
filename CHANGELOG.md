@@ -6,6 +6,15 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+### Added
+- More files of ncompress `-b 9` read: a small gzip or PNG whose own checksums hold for exactly one
+  reading, and a small XML property list that decodes in exactly one, by gopinfo's `plist`. It helps
+  gzip up to some 4 KiB and PNG up to some 1 KiB; larger ones have too many readings to try.
+
+### Changed
+- The work one `-b 9` file may cause has a ceiling, some fifteen seconds' worth, whatever its size.
+- Dependency: `github.com/Get-Sybers/gopinfo` v0.5.0 to v0.5.1.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

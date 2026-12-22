@@ -30,9 +30,11 @@ const (
 	nineGap    = 10000    // bytes from one look at the ratio to the next
 	nineWindow = 32 << 10 // input looked at to tell the two kinds of -b 9 apart
 
-	// readings past the first that a file may cost: some, and more for each field
+	// readings past the first that a file may cost: some, more for each field,
+	// and never above the most, which take some fifteen seconds
 	nineWork    = 1 << 23
 	nineWorkPer = 32
+	nineWorkMax = 1 << 27
 )
 
 // nineLimits bound the readings held: at once, and in all until they agree.
@@ -41,6 +43,7 @@ type nineLimits struct{ readings, held int }
 var (
 	ninePlain = nineLimits{16, 1 << 16} // more hardly ever settle
 	nineTar   = nineLimits{1 << 11, 1 << 18}
+	nineSmall = nineLimits{1 << 9, 1 << 17} // for content with checks of its own
 )
 
 var (
@@ -272,7 +275,7 @@ func (n *nineBits) feed(field int) error {
 		n.coarsen()
 		n.coarse = 2 * len(n.live)
 	}
-	if n.spent > nineWork+nineWorkPer*n.fed {
+	if n.spent > min(nineWork+nineWorkPer*n.fed, nineWorkMax) {
 		return errNineBits
 	}
 	if len(n.nodes) <= n.limits.held {

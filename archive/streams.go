@@ -47,6 +47,8 @@ type lzwReader struct {
 	doubted    int64      // up to the last one in doubt
 	doubts     [][2]int64 // where the others were, from doubtsFrom
 	doubtsFrom int64
+
+	choices *[]nineChoice // set while the one file of a .Z is read on past a doubt
 }
 
 func openCompress(r io.Reader) (io.Reader, error) {
@@ -232,6 +234,10 @@ func (z *lzwReader) settled(p []byte) (int, error) {
 		}
 		if z.then != nil || len(n.live) == 1 {
 			more := len(n.live) > 1
+			if z.choices != nil && (z.then == nil || isEOF(z.then)) {
+				z.choose()
+				continue
+			}
 			z.ready, z.doubt = n.settle(z.ready, z.doubt)
 			if more && (z.then == nil || isEOF(z.then)) && !n.ended() {
 				z.then = errNineBits
@@ -243,7 +249,7 @@ func (z *lzwReader) settled(p []byte) (int, error) {
 		size = at
 	}
 	if z.doubt[0] {
-		if !n.tar {
+		if !n.tar && z.choices == nil {
 			z.ready, z.then = nil, errNineBits
 			return 0, z.then
 		}
@@ -255,6 +261,24 @@ func (z *lzwReader) settled(p []byte) (int, error) {
 	copy(p, z.ready[:size])
 	z.ready, z.doubt = z.ready[size:], z.doubt[size:]
 	return size, nil
+}
+
+// choose puts out one of the readings that are left, and notes the others.
+func (z *lzwReader) choose() {
+	if len(z.nine.nodes) == 0 {
+		return // it was padding
+	}
+	from, all := z.nine.settledTo, z.nine.strings()
+	if all == nil {
+		z.then = errNineBits
+		return
+	}
+	z.nine.settle(nil, nil)
+	z.ready = []byte(all[0])
+	z.doubt = slices.Repeat([]bool{len(all) > 1}, len(all[0]))
+	if len(all) > 1 {
+		*z.choices = append(*z.choices, nineChoice{from, all})
+	}
 }
 
 // field gives nine the next field.
