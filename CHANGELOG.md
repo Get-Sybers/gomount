@@ -9,26 +9,45 @@ All notable changes are documented here, following
 ## [0.5.0] - 2026-12-22
 
 ### Added
-- **Ordinary archives open as a container** (#28). ZIP outside UAC's layout (EPUB, CBZ, OOXML, ODF,
-  JAR), RAR 1.5–4.x and RAR5, 7z, tar bare or in gzip/bzip2/xz/zstd/lzip, single files in those
-  five, ISO 9660 (Joliet, Rock Ridge) and CAB (MSZIP, LZX) read as one volume of fstype `archive`
-  through every userspace verb, detected by content. `gomount stream <archive>` hands every
-  member's bytes to a scanner with nothing unpacked to disk; an archive inside an archive is opened
-  in turn, its members at `<its path>!/<member>`. New package `archive`; the binary stays static.
-- **What could not be read is told apart.** `encrypted`, `truncated`, `corrupt`, `unsupported` and
-  `limit` are separate outcomes: per member and per archive in `stream --jsonl` (`outcome`,
-  `detail`), counted in `stream`'s stderr summary (`outcomes`, with `format` and `members`), and in
-  `identify`'s new `archive` block. `stream` exits 2 when there is any.
-- **Members without their bytes.** `stream --jsonl` over an archive lists every member of every
-  type with its path, declared size and type, the `format` of the archive holding it and its
-  `nesting`, encrypted members included.
-- **Limits** on `stream` and `identify`: `--max-members` (500,000), `--max-unpacked` (32 GiB) and
-  `--max-depth` (5). A decoder gets at most 256 MiB of window.
+- **Ordinary archives open as a container** (#28), as one volume of fstype `archive` through every
+  userspace verb, detected by content and never by name. `gomount stream <archive>` hands every
+  member's bytes to a scanner with nothing unpacked to disk. Read are:
+  - ZIP outside UAC's layout, and what is built on it: EPUB, CBZ, OOXML, ODF, JAR (stored, deflate,
+    bzip2, LZMA, zstd, xz);
+  - RAR 1.5–4.x and RAR5, CBR and solid archives included;
+  - 7z, solid archives included;
+  - tar, bare or in gzip, bzip2, xz, zstd or lzip, and a single file in any of those five;
+  - ISO 9660 as a standalone file (Joliet, Rock Ridge), and CAB (stored, MSZIP, LZX).
+- **Nested archives** are opened in turn, their members at `<archive path>!/<member>`. A nested
+  archive is held still packed while it is read: in memory up to 32 MiB, in an unlinked spool under
+  `TMPDIR` beyond that.
+- **What could not be read is told apart**: `encrypted`, `truncated`, `corrupt`, `unsupported` or
+  `limit`, for a member and for an archive as a whole. `stream --jsonl` has it per row (`outcome`,
+  `detail`), `stream`'s stderr summary counts it (`outcomes`, beside the new `format` and
+  `members`), and `identify` lists it. `stream` exits 2 when there is any; a damaged member still
+  gives the bytes before the damage.
+- **Limits** on the work an archive can cause, on `stream` and `identify`: `--max-members` (500,000),
+  `--max-unpacked` (32 GiB) and `--max-depth` (5). Reaching one is the outcome `limit`. A decoder
+  gets at most 256 MiB of window, and a 7z header is checked for false counts before it is parsed.
+- **Members without their bytes.** `stream --jsonl` over an archive lists every member of every type,
+  encrypted ones included, with its path, declared size, `type`, the `format` of the archive holding
+  it, its `nesting` path, and `stored_name` where the recorded name would have left the tree.
+- `identify` has an `archive` block: format, member and file counts, declared bytes, nested archives,
+  outcomes and the first problems.
+- **Not read, and said so:** members packed by RAR 1.5's own method (those it stored read), RAR and CAB
+  volume sets, CAB Quantum, ZIP Deflate64 and PPMd, and a UDF file system beside ISO 9660 are
+  `unsupported`. A ZIP cut short has lost its directory, so it is `truncated` and lists no members.
+  `identify` and `stream --jsonl` read headers and the head of each member, so damage deeper in shows
+  when `stream` reads the bytes. Self-extracting executables and `.7z.001` sets are not recognised.
 
 ### Changed
-- `identify` names more containers in `image.format` (`rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
-  `lzip`, `cab`), and an archive that is no UAC collection is now a volume, where it was "no
-  volumes found on image" or a raw image.
+- An archive that is no UAC collection is a volume, where `stream` and the read verbs refused it with
+  "no volumes found on image" and `identify` listed none. A UAC collection reads as before.
+- `identify` names more containers in `image.format`: `rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
+  `lzip` and `cab`.
+- New dependencies, all pure Go, so the binary stays static with CGO off: `nwaples/rardecode/v2`,
+  `bodgit/sevenzip`, `ulikunitz/xz`, `klauspost/compress`, `stangelandcl/ppmd` and
+  `NextronSystems/lzx`.
 
 ## [0.4.1] - 2026-12-16
 
