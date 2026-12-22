@@ -115,7 +115,10 @@ of a set that lies inside another archive are not put together: they are
 ncompress (up to 5.0 at least) loses a bit of some codes when it writes with
 `-b 9`, and then cannot read its own file. gomount works out the original where
 only one fits. Where several do, which is common past a few KiB, it gives the
-bytes that are certain and reports `corrupt`.
+bytes that are certain and reports `corrupt`. In a `.tar.Z` the headers prove
+more: each has a checksum and stands where the member before it ends. So the
+read goes on past a lost bit, the members no lost bit touches read as usual,
+and those one does are each `corrupt`.
 
 ```sh
 gomount stream sample.rar | goyara --rules rules/     # every member's bytes, nothing unpacked to disk

@@ -1,13 +1,17 @@
 package archive
 
 import (
+	"archive/tar"
 	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"os"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Get-Sybers/gopinfo/fileformat"
 )
@@ -16,6 +20,13 @@ import (
 //
 //	seq 100 100 400000 | compress -b 9 > testdata/seq.b9.Z
 //	head -c 33300 /dev/zero | compress -b 9 > testdata/zeros.b9.Z
+//
+//	seq -f '%g items' 1 33 9999 | head -60 > a.txt
+//	seq -f '%g items' 100 33 3000 > b.txt
+//	seq 5000 7 8000 > c.txt
+//	seq 1000 13 9000 > d.txt
+//	tar --format=ustar --mtime=@1500000000 --owner=0 --group=0 --numeric-owner --mode=644 \
+//	  -cf - a.txt b.txt c.txt d.txt | compress -b 9 > testdata/seq.b9.tar.Z
 
 // The compress programs whose header says 9, by the table entries they fill
 // and the width they go on in.
@@ -224,4 +235,141 @@ func TestNineBitsDamaged(t *testing.T) {
 		z = append(z, byte(rng.Intn(256)&rng.Intn(256)&rng.Intn(256)&rng.Intn(256)))
 	}
 	readZ(t, z)
+}
+
+// TestNineBitsTarFixture: a lost bit in b.txt leaves the other files as they
+// were, and b.txt with the bytes before it.
+func TestNineBitsTarFixture(t *testing.T) {
+	z, err := os.ReadFile("testdata/seq.b9.tar.Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := func(from, n int) (s string) {
+		for i := range n {
+			s += fmt.Sprintf("%d items\n", from+33*i)
+		}
+		return s
+	}
+	want := map[string]string{"/a.txt": items(1, 60), "/b.txt": items(100, 88)[:247],
+		"/c.txt": string(seqLines(5000, 7, 8000)), "/d.txt": string(seqLines(1000, 13, 9000))}
+	a, ok := Open(bytes.NewReader(z), int64(len(z)), Options{})
+	if !ok || a.Format() != fileformat.TarZ {
+		t.Fatalf("opened as %v", a)
+	}
+	rep, err := a.Walk(func(it *Item) error {
+		_, r, err := it.Content()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := io.ReadAll(r); string(got) != want[it.Path] {
+			t.Errorf("%s: %d bytes, want %d", it.Path, len(got), len(want[it.Path]))
+		}
+		delete(want, it.Path)
+		return nil
+	})
+	if err != nil || len(want) > 0 || len(rep.Problems) != 1 || rep.Problems[0].Path != "/b.txt" || rep.Problems[0].Outcome != fileformat.Corrupt {
+		t.Errorf("not come to: %v; %v, %v", want, rep.Problems, err)
+	}
+}
+
+// nineTree makes a tar of n files, some of the kinds that leave most in doubt.
+func nineTree(t *testing.T, rng *rand.Rand, n int, format tar.Format) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for i := range n {
+		c := seqLines(rng.Intn(9999), 1+rng.Intn(99), 1<<20)[:rng.Intn(6000)]
+		switch rng.Intn(6) {
+		case 0:
+			c = c[:len(c)/8]
+			rng.Read(c)
+		case 1:
+			clear(c)
+		}
+		h := &tar.Header{Name: fmt.Sprintf("d%d/%x.txt", i, rng.Intn(1<<20)), Mode: 0o644, Size: int64(len(c)), Format: format,
+			ModTime: time.Unix(int64(1.5e9+rng.Float64()*1e8), 0), Uid: rng.Intn(2000), Uname: "user", Typeflag: tar.TypeReg}
+		if rng.Intn(8) == 0 {
+			h.Name = strings.Repeat("long/", 25) + h.Name
+		}
+		if err := w.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(c)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return append(b.Bytes(), make([]byte, 10240-b.Len()%10240)...)
+}
+
+// checkNineTar walks z, which is in compressed, and counts the members that
+// read clean, that are reported and that the walk does not come to.
+func checkNineTar(t *testing.T, in, z []byte) (clean, reported, lost int) {
+	t.Helper()
+	a, ok := Open(bytes.NewReader(z), int64(len(z)), Options{})
+	if !ok || a.Format() != fileformat.TarZ {
+		t.Fatalf("opened as %v", a)
+	}
+	tr := tar.NewReader(bytes.NewReader(in))
+	rep, err := a.Walk(func(it *Item) error {
+		if it.Nesting != nil {
+			return nil
+		}
+		h, err := tr.Next()
+		if err != nil {
+			t.Fatalf("%s: a member more than there are", it.Path)
+		}
+		want, _ := io.ReadAll(tr)
+		var got []byte
+		if it.Readable() {
+			r, _ := it.Open()
+			got, _ = io.ReadAll(r)
+		}
+		unnamed := strings.HasPrefix(it.Path, "/unnamed-") && it.Outcome == fileformat.Corrupt
+		if it.Path != "/"+h.Name && !unnamed || !bytes.HasPrefix(want, got) {
+			t.Errorf("%s: %d bytes that are not those of %s", it.Path, len(got), h.Name)
+		}
+		if it.Outcome != "" {
+			reported++
+			return nil
+		}
+		if len(got) != len(want) || !it.Mtime.Equal(h.ModTime) || it.UID != uint32(h.Uid) {
+			t.Errorf("%s: not what it was, and not reported", it.Path)
+		}
+		clean++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := tr.Next(); err == nil; _, err = tr.Next() {
+		lost++
+	}
+	if lost > 0 && !slices.ContainsFunc(rep.Problems, func(p Problem) bool { return p.Path == "/" && p.Outcome == fileformat.Corrupt }) {
+		t.Errorf("%d members lost and nothing said", lost)
+	}
+	return clean, reported, lost
+}
+
+// TestNineBitsTar: the headers of a tar prove where its members are, so a
+// doubt is one member's and not the end of the read.
+func TestNineBitsTar(t *testing.T) {
+	rng := rand.New(rand.NewSource(9))
+	limits := nineTar
+	defer func() { nineTar = limits }()
+	for _, held := range []int{limits.held, 200, 20} { // the small ones settle in the middle of members
+		nineTar.held = held
+		for _, f := range []tar.Format{tar.FormatUSTAR, tar.FormatGNU, tar.FormatPAX} {
+			clean, reported, lost := 0, 0, 0
+			for range 6 {
+				in := nineTree(t, rng, 1+rng.Intn(20), f)
+				c, r, l := checkNineTar(t, in, writeNine(in, "ncompress"))
+				clean, reported, lost = clean+c, reported+r, lost+l
+			}
+			t.Logf("%v, %d held: %d members clean, %d reported, %d lost", f, held, clean, reported, lost)
+			if held == limits.held && clean < reported+lost {
+				t.Errorf("%v: %d members clean, %d reported, %d lost", f, clean, reported, lost)
+			}
+		}
+	}
 }

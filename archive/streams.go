@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 
 	"github.com/pierrec/lz4/v4"
 	"github.com/ulikunitz/xz/lzma"
@@ -37,9 +38,15 @@ type lzwReader struct {
 
 	nine     *nineBits // for a header that says 9, until it proves to mean 10
 	overlaps bool      // it proved to mean 9
-	sure     []int     // codes read and settled, with nine
+	ready    []byte    // bytes read and settled, with nine
+	doubt    []bool    // which of them are not
 	then     error     // what comes after them
-	restart  int       // or the first code of the next table; -1 for none
+
+	// for the reader of a tar, which takes bytes in doubt
+	at         int64      // bytes delivered
+	doubted    int64      // up to the last one in doubt
+	doubts     [][2]int64 // where the others were, from doubtsFrom
+	doubtsFrom int64
 }
 
 func openCompress(r io.Reader) (io.Reader, error) {
@@ -55,7 +62,7 @@ func openCompress(r io.Reader) (io.Reader, error) {
 	if z.maxBits == 9 {
 		z.maxBits = 10 // what compress 4.0 did, and the readers all take it to mean
 		if z.reset {
-			z.nine, z.restart = &nineBits{}, -1
+			z.nine = newNineBits(ninePlain)
 		}
 	}
 	z.next = z.start()
@@ -70,11 +77,20 @@ func (z *lzwReader) start() int {
 }
 
 func (z *lzwReader) Read(p []byte) (int, error) {
+	n, err := z.read(p)
+	z.at += int64(n)
+	return n, err
+}
+
+func (z *lzwReader) read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	if z.overlaps {
+		return z.settled(p)
+	}
 	n := 0
-	for n < len(p) {
+	for n < len(p) && !z.overlaps {
 		if z.n == 0 {
 			if z.err == nil {
 				z.err = z.step()
@@ -90,6 +106,9 @@ func (z *lzwReader) Read(p []byte) (int, error) {
 		z.n--
 		p[n] = z.stack[z.n]
 		n++
+	}
+	if n == 0 {
+		return z.settled(p)
 	}
 	return n, nil
 }
@@ -130,23 +149,18 @@ func (z *lzwReader) width(bits uint) error {
 }
 
 func (z *lzwReader) step() error {
-	if z.nine != nil && z.last >= 0 && z.next >= nineFull {
-		if z.next == nineFull {
-			z.nine.fill(z.last)
-		}
-		if !z.overlaps {
-			input, end := z.r.Peek(nineWindow)
-			nine, err := z.nine.tells(input, end != nil)
-			if err != nil {
-				if end != nil && !isEOF(end) {
-					return end
-				}
-				return err
+	if z.nine != nil && z.nine.full() {
+		input, end := z.r.Peek(nineWindow)
+		nine, err := z.nine.tells(input, end != nil)
+		if err != nil {
+			if end != nil && !isEOF(end) {
+				return end
 			}
-			z.overlaps = nine
+			return err
 		}
-		if z.overlaps {
-			return z.overlapped()
+		if nine {
+			z.overlaps = true
+			return nil
 		}
 		z.nine = nil
 	}
@@ -159,34 +173,28 @@ func (z *lzwReader) step() error {
 	if err != nil {
 		return err
 	}
-	if z.reset && c == 256 {
-		if z.overlaps {
-			return errNineDamage
+	if z.nine != nil {
+		if z.nine.feed(c) != nil {
+			z.nine = nil // ncompress does not write this
+		} else {
+			z.nine.settle(nil, nil) // it is put out below
 		}
-		z.nine = nil // ncompress resets only a full table
+	}
+	if z.reset && c == 256 {
 		z.last, z.next = -1, z.start()
 		return z.width(9)
 	}
-	return z.take(c, 1<<z.maxBits)
-}
-
-// take puts out the string of a code, and makes the entry it completes while
-// there are fewer than full.
-func (z *lzwReader) take(c, full int) error {
 	if z.last < 0 {
 		if c > 255 {
 			return failf(fileformat.Corrupt, "compress: the table starts with code %d", c)
 		}
 		z.last, z.first = c, byte(c)
 		z.stack[0], z.n = byte(c), 1
-		if z.nine != nil {
-			z.nine.begin()
-		}
 		return nil
 	}
 	at := c
 	if c >= z.next {
-		if c > z.next || z.next == full {
+		if c > z.next || z.next == 1<<z.maxBits {
 			return failf(fileformat.Corrupt, "compress: code %d of %d", c, z.next)
 		}
 		z.stack[0], z.n = z.first, 1 // the entry this very code makes
@@ -200,76 +208,67 @@ func (z *lzwReader) take(c, full int) error {
 	z.first = byte(at)
 	z.stack[z.n] = z.first
 	z.n++
-	if z.next < full {
+	if z.next < 1<<z.maxBits {
 		z.prefix[z.next], z.suffix[z.next] = uint16(z.last), z.first
-		if z.nine != nil && z.next < nineFull {
-			z.nine.grow(z.next, z.last, c, z.first)
-		}
 		z.next++
 	}
 	z.last = c
 	return nil
 }
 
-// overlapped puts out the next code of a full table that ncompress -b 9 wrote,
-// reading on until the readings of the fields agree on one.
-func (z *lzwReader) overlapped() error {
+// settled reads a file that ncompress -b 9 wrote, from where its codes may
+// overlap: on to where the readings of the fields agree.
+func (z *lzwReader) settled(p []byte) (int, error) {
 	n := z.nine
-	if n.table.twice {
-		return errNineDamage
-	}
-	for len(z.sure) == 0 && z.then == nil && z.restart < 0 {
-		var agreed bool
+	for len(z.ready) == 0 {
+		if z.then != nil {
+			return 0, z.then
+		}
+		z.ready, z.doubt = z.ready[:0], z.doubt[:0]
 		z.then = z.field()
-		if z.then == nil && z.restart < 0 && len(n.live) > 1 {
+		if n.tar && z.then == nil && n.spill {
+			z.ready, z.doubt = n.settle(z.ready, z.doubt)
 			continue
 		}
-		if z.sure, agreed = n.settled(z.sure); !agreed && (z.then == nil || isEOF(z.then)) {
-			z.then = errNineBits
-		}
-	}
-	if len(z.sure) > 0 {
-		c := z.sure[0]
-		z.sure = z.sure[1:]
-		return z.take(c, nineFull+1)
-	}
-	if z.then != nil {
-		return z.then
-	}
-	c := z.restart
-	z.last, z.next, z.restart = -1, z.start(), -1
-	return z.take(c, nineFull+1)
-}
-
-// field gives nine the next field, and with a reset what belongs to it.
-func (z *lzwReader) field() error {
-	c, err := z.code()
-	if err != nil {
-		if isEOF(err) || errors.Is(err, io.ErrUnexpectedEOF) {
-			if err = z.nine.finish(z.acc, z.have); err == nil {
-				err = io.EOF
+		if z.then != nil || len(n.live) == 1 {
+			more := len(n.live) > 1
+			z.ready, z.doubt = n.settle(z.ready, z.doubt)
+			if more && (z.then == nil || isEOF(z.then)) && !n.ended() {
+				z.then = errNineBits
 			}
 		}
-		return err
 	}
-	if err := z.nine.feed(c); err != nil || !z.nine.resets {
-		return err
+	size := min(len(p), len(z.ready))
+	if at := slices.Index(z.doubt[:size], !z.doubt[0]); at > 0 {
+		size = at
 	}
-	for z.inGroup != 0 {
-		if c, err := z.code(); err != nil {
-			return unexpected(err)
-		} else if c != 0 {
-			return errNineDamage
+	if z.doubt[0] {
+		if !n.tar {
+			z.ready, z.then = nil, errNineBits
+			return 0, z.then
+		}
+		z.doubted = z.at + int64(size)
+		if z.doubted > z.doubtsFrom {
+			z.doubts = append(z.doubts, [2]int64{z.at, z.doubted})
 		}
 	}
-	if c, err = z.code(); err != nil {
-		return unexpected(err)
+	copy(p, z.ready[:size])
+	z.ready, z.doubt = z.ready[size:], z.doubt[size:]
+	return size, nil
+}
+
+// field gives nine the next field.
+func (z *lzwReader) field() error {
+	c, err := z.code()
+	if err == nil {
+		return z.nine.feed(c)
 	}
-	if err := z.nine.restart(c); err != nil {
-		return err
+	if isEOF(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if err = z.nine.finish(z.acc, z.have); err == nil {
+			err = io.EOF
+		}
 	}
-	z.restart = c
-	return nil
+	return err
 }
 
 // ---- LZ4 --------------------------------------------------------------------

@@ -10,7 +10,7 @@ import (
 // readTar reads a tar in place.
 func readTar(src source, b *budget, yield func(*entry) error) error {
 	sr := src.reader()
-	return tarMembers(tar.NewReader(sr), yield, func(e *entry, tr io.Reader, sparse bool) {
+	return tarMembers(tar.NewReader(sr), yield, nil, func(e *entry, tr io.Reader, sparse bool) {
 		e.open = func() (io.Reader, error) { return b.meter(tr), nil }
 		// archive/tar seeks over member bodies, so the reader stands at the
 		// start of this one's
@@ -23,7 +23,8 @@ func readTar(src source, b *budget, yield func(*entry) error) error {
 }
 
 // tarMembers walks a tar stream; content says how a file's bytes are read.
-func tarMembers(tr *tar.Reader, yield func(*entry) error, content func(e *entry, tr io.Reader, sparse bool)) error {
+// check, unless nil, has a look at each member first.
+func tarMembers(tr *tar.Reader, yield func(*entry) error, check func(*tar.Header, *entry) error, content func(e *entry, tr io.Reader, sparse bool)) error {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -48,6 +49,11 @@ func tarMembers(tr *tar.Reader, yield func(*entry) error, content func(e *entry,
 			e.Type, e.LinkTarget, e.Size = Hardlink, h.Linkname, 0
 		default:
 			e.Type = Special
+		}
+		if check != nil {
+			if err := check(h, e); err != nil {
+				return err
+			}
 		}
 		if err := yield(e); err != nil {
 			return err

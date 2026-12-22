@@ -73,10 +73,18 @@ func readCompressed(f fileformat.Format, src source, b *budget, yield func(*entr
 	if err != nil {
 		return err
 	}
+	z, _ := d.(*lzwReader)
 	d = b.meter(d)
 	if c := f.Compression(); c != "" && c != f {
-		if err := tarMembers(tar.NewReader(d), yield, func(e *entry, tr io.Reader, _ bool) {
-			e.open = func() (io.Reader, error) { return tr, nil }
+		var check func(*tar.Header, *entry) error
+		wrap := func(tr io.Reader) io.Reader { return tr }
+		if z != nil && z.nine != nil {
+			z.nine.tar, z.nine.limits = true, nineTar
+			m := &nineMembers{z: z}
+			check, wrap = m.entry, m.content
+		}
+		if err := tarMembers(tar.NewReader(d), yield, check, func(e *entry, tr io.Reader, _ bool) {
+			e.open = func() (io.Reader, error) { return wrap(tr), nil }
 		}); err != nil {
 			return err
 		}
