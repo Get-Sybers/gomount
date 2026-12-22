@@ -1,7 +1,8 @@
 // Package archive reads ordinary archives — ZIP (and everything built on it:
 // EPUB, CBZ, OOXML, ODF, JAR), RAR, 7z, tar bare or compressed, single-file
-// compressed streams, ISO 9660 and CAB — as gomount volumes, and opens an
-// archive that is a member of another in turn.
+// compressed streams, ISO 9660, UDF and CAB — as gomount volumes, and opens an
+// archive that is a member of another in turn. A set of volumes reads whole
+// from any one of its files, given the directory they are in.
 //
 // Every operation is one bounded walk (Archive.Walk): members come in archive
 // order, their bytes straight from the decoder, so nothing is unpacked to

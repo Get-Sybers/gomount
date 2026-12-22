@@ -20,7 +20,8 @@ description: >
   (what every artefact set and read verb reads, as off a disk image's root
   volume), and uac, the collector's own output — and any other archive: ZIP
   (EPUB, CBZ, OOXML, ODF, JAR), RAR 1.5 to 7, 7z, tar bare or compressed,
-  single gzip/bzip2/xz/zstd/lzip files, ISO 9660 and CAB, archives inside
+  single gzip/bzip2/xz/zstd/lzip/LZMA/LZ4/compress files, ISO 9660, UDF and
+  CAB, sets of volumes read whole from any of their files, archives inside
   archives opened in turn and nothing unpacked to disk, bounded by member
   count, unpacked bytes and nesting depth. A declared argv deviation: its
   verbs are streaming and interactive (stream a tar of every file to
@@ -79,7 +80,7 @@ summary_schema:
 outputs:
   stream: "stdout: a tar archive, one regular-file entry per volume file (entry name = the file's volume path; with --all every entry — directories and symlinks too — carrying uid/gid/mode and the access/change times, so the tar extracts into a browsable root), or one JSON object per file with --jsonl; of an ordinary archive the rows cover every member of every type and add format, nesting, stored_name, outcome (encrypted | truncated | corrupt | unsupported | limit) and detail, with a row of type archive for an archive not read to its end; stderr: one summary line (files, bytes, errors; for an archive also format, members and the errors by outcome)"
   materialise: "<out>/<volume-path> at mode 0400 per pulled file (+ named siblings with --siblings), residue/<kind>/<id>/<volume-path> with --residue, <out>/materialise.jsonl with --manifest (the done marker a lane gates on); stdout: the one summary line"
-  identify: "stdout: ONE JSON document — image (path/format/size, plus disk_serial, disk_id and, with --hash, sha256), partitions (with part_guid), LVM findings, every volume's fstype/UUID/label/OS guess plus volume_guid/part_guid (an NTFS volume's uuid is its $Boot serial), snapshot inventory (P3, empty until then); for a UAC collection a `collection` block (tool, version, container, hostname, os, arch, timezone, mount_point, started, finished, command_line, member counts, truncated) and the two volumes [root] (fstype uac) and uac (fstype uac-meta); for any other archive an `archive` block (format, members, files, bytes, nested archives with path/format/members, outcomes by kind, the first problems) and one volume of fstype archive"
+  identify: "stdout: ONE JSON document — image (path/format/size, plus disk_serial, disk_id and, with --hash, sha256), partitions (with part_guid), LVM findings, every volume's fstype/UUID/label/OS guess plus volume_guid/part_guid (an NTFS volume's uuid is its $Boot serial), snapshot inventory (P3, empty until then); for a UAC collection a `collection` block (tool, version, container, hostname, os, arch, timezone, mount_point, started, finished, command_line, member counts, truncated) and the two volumes [root] (fstype uac) and uac (fstype uac-meta); for any other archive an `archive` block (format, the volumes of a set, members, files, bytes, nested archives with path/format/members, outcomes by kind, the first problems) and one volume of fstype archive"
   timeline: "stdout: one JSONL row per (file, timestamp kind) with allocation state (--residue adds recovered rows, --hash content digests); stderr: one summary line"
   mount: "a read-only NTFS mount at --mount-point (default /mnt/ntfs) held in the foreground until umount"
 

@@ -49,7 +49,7 @@ func readRAR(src source, f Format, b *budget, yield func(*entry) error) error {
 		if err != nil {
 			return unexpected(err)
 		}
-		defer rc.Close() //nolint:errcheck // read-only
+		defer rc.Close()
 		r = rc
 	} else {
 		var err error

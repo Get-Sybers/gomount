@@ -26,7 +26,7 @@ type missingPart struct{ name string }
 func (m *missingPart) Error() string {
 	return fmt.Sprintf("the set goes on in %s, which is not beside the archive", m.name)
 }
-func (m *missingPart) Is(err error) bool { return err == fs.ErrNotExist } //nolint:errorlint // this is errors.Is's hook
+func (m *missingPart) Is(err error) bool { return err == fs.ErrNotExist }
 
 func newNeighbours(dir fs.FS) *neighbours {
 	if dir == nil {
@@ -68,15 +68,15 @@ func (p *part) source() source { return source{ra: p.ReaderAt, size: p.size, nam
 
 // open opens a regular file beside the archive.
 func (n *neighbours) open(name string) (*part, error) {
-	real, ok := n.list()[strings.ToLower(name)]
+	found, ok := n.list()[strings.ToLower(name)]
 	if !ok {
 		n.lacks = &missingPart{name}
 		return nil, n.lacks
 	}
-	if st, err := fs.Stat(n.dir, real); err != nil || !st.Mode().IsRegular() { // nothing that blocks
+	if st, err := fs.Stat(n.dir, found); err != nil || !st.Mode().IsRegular() { // nothing that blocks
 		return nil, &missingPart{name}
 	}
-	f, err := n.dir.Open(real)
+	f, err := n.dir.Open(found)
 	if err != nil {
 		return nil, err
 	}
@@ -88,12 +88,12 @@ func (n *neighbours) open(name string) (*part, error) {
 	}
 	seen := false
 	for _, u := range n.used {
-		seen = seen || u == real
+		seen = seen || u == found
 	}
 	if !seen {
-		n.used = append(n.used, real)
+		n.used = append(n.used, found)
 	}
-	return &part{File: f, ReaderAt: ra, name: real, size: st.Size()}, nil
+	return &part{File: f, ReaderAt: ra, name: found, size: st.Size()}, nil
 }
 
 var (
@@ -107,8 +107,8 @@ var (
 func (n *neighbours) firstVolume(name string, numbered bool) (string, error) {
 	if m := oldVolume.FindStringSubmatch(name); m != nil {
 		for _, ext := range []string{"rar", "exe", "sfx"} {
-			if real, ok := n.list()[strings.ToLower(m[1]+ext)]; ok {
-				return real, nil
+			if found, ok := n.list()[strings.ToLower(m[1]+ext)]; ok {
+				return found, nil
 			}
 		}
 		return "", &missingPart{m[1] + "rar"}
@@ -118,13 +118,13 @@ func (n *neighbours) firstVolume(name string, numbered bool) (string, error) {
 		return name, nil
 	}
 	first := m[1] + fmt.Sprintf("%0*d", len(m[2]), 1) + m[3]
-	if real, ok := n.list()[strings.ToLower(first)]; ok {
-		return real, nil
+	if found, ok := n.list()[strings.ToLower(first)]; ok {
+		return found, nil
 	}
-	for low, real := range n.list() { // the same count in another width
+	for low, found := range n.list() { // the same count in another width
 		if f := newVolume.FindStringSubmatch(low); f != nil && f[1] == strings.ToLower(m[1]) && f[3] == strings.ToLower(m[3]) {
 			if k, err := strconv.Atoi(f[2]); err == nil && k == 1 {
-				return real, nil
+				return found, nil
 			}
 		}
 	}

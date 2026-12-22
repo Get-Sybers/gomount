@@ -128,8 +128,9 @@ USERSPACE backend — pure in-process go-ntfs parsing, no mount, no FUSE, no pri
                 whose [root]/ tree is volume 1, the host's files, and whose own
                 output (uac.log, bodyfile/, live_response/, …) is volume 2 — or
                 any other archive: ZIP (EPUB, CBZ, OOXML, JAR, …), RAR, 7z, tar
-                bare or compressed, a single gzip/bzip2/xz/zstd/lzip file, ISO
-                9660, CAB. It is one volume; an archive inside it is opened in
+                bare or compressed, a single gzip/bzip2/xz/zstd/lzip/LZMA/LZ4/.Z
+                file, ISO 9660, UDF, CAB; a set of volumes (.part1.rar, .r00,
+                .z01, …) reads whole from any of them. It is one volume; an archive inside it is opened in
                 turn, its members at <its path>!/<member>, and nothing is
                 unpacked to disk
   --volume N    1-based volume in the resolved stack; 0 = auto (a UAC collection's
