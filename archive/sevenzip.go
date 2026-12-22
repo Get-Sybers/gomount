@@ -9,6 +9,8 @@ import (
 
 	"github.com/bodgit/sevenzip"
 	"github.com/stangelandcl/ppmd"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // The 7z reader takes its decoders from a registry of its package. Deflate64
@@ -19,7 +21,7 @@ func init() {
 	reg := func(id []byte, open func(props []byte, size uint64, r io.Reader) (io.Reader, error)) {
 		sevenzip.RegisterDecompressor(id, func(props []byte, size uint64, in []io.ReadCloser) (io.ReadCloser, error) {
 			if len(in) != 1 {
-				return nil, failf(Corrupt, "7z: a decoder with %d inputs", len(in))
+				return nil, failf(fileformat.Corrupt, "7z: a decoder with %d inputs", len(in))
 			}
 			d, err := open(props, size, in[0])
 			if err != nil {
@@ -31,7 +33,7 @@ func init() {
 	reg([]byte{0x06, 0xf1, 0x07, 0x01}, func([]byte, uint64, io.Reader) (io.Reader, error) { return nil, errEncrypted })
 	reg([]byte{0x03, 0x01, 0x01}, func(props []byte, size uint64, r io.Reader) (io.Reader, error) {
 		if len(props) != 5 {
-			return nil, failf(Corrupt, "7z: bad LZMA properties")
+			return nil, failf(fileformat.Corrupt, "7z: bad LZMA properties")
 		}
 		return openLZMA(props, size, r)
 	})
@@ -44,7 +46,7 @@ func init() {
 	reg([]byte{0x04, 0x01, 0x09}, func(_ []byte, _ uint64, r io.Reader) (io.Reader, error) { return openDeflate64(r), nil })
 	reg([]byte{0x03, 0x04, 0x01}, func(props []byte, size uint64, r io.Reader) (io.Reader, error) {
 		if len(props) != 5 {
-			return nil, failf(Corrupt, "7z: bad PPMd properties")
+			return nil, failf(fileformat.Corrupt, "7z: bad PPMd properties")
 		}
 		mem := binary.LittleEndian.Uint32(props[1:])
 		if err := checkDictionary(int64(mem)); err != nil {
@@ -60,7 +62,7 @@ func init() {
 
 func checkDictionary(n int64) error {
 	if n > maxDictionary {
-		return failf(Limit, "a %d byte dictionary: more than the %d gomount gives a decoder", n, maxDictionary)
+		return failf(fileformat.Limit, "a %d byte dictionary: more than the %d gomount gives a decoder", n, maxDictionary)
 	}
 	return nil
 }
@@ -143,7 +145,7 @@ func (c *crcReader) Read(p []byte) (int, error) {
 		case c.left > 0:
 			err = io.ErrUnexpectedEOF
 		case c.want != 0 && c.h.Sum32() != c.want:
-			err = failf(Corrupt, "checksum error")
+			err = failf(fileformat.Corrupt, "checksum error")
 		}
 	}
 	return n, err

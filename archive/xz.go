@@ -15,6 +15,8 @@ import (
 	"io"
 
 	"github.com/ulikunitz/xz/lzma"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const xzMagic = "\xfd7zXZ\x00"
@@ -71,7 +73,7 @@ func openXZ(r io.Reader) (io.Reader, error) {
 	return z, z.stream()
 }
 
-func errXZ(what string) error { return failf(Corrupt, "xz: %s", what) }
+func errXZ(what string) error { return failf(fileformat.Corrupt, "xz: %s", what) }
 
 func (z *xzReader) Read(p []byte) (int, error) {
 	for z.err == nil {
@@ -106,7 +108,7 @@ func (z *xzReader) stream() error {
 		return errXZ("header checksum error")
 	}
 	if h[6] != 0 || h[7]&0xf0 != 0 {
-		return failf(Unsupported, "xz: stream flags %#x", h[6:8])
+		return failf(fileformat.Unsupported, "xz: stream flags %#x", h[6:8])
 	}
 	z.check = h[7]
 	z.inside, z.index, z.blocks = true, crc32.NewIEEE(), 0
@@ -170,7 +172,7 @@ func (z *xzReader) header(h []byte) error {
 	flags := h[0]
 	h = h[1:]
 	if flags&0x3c != 0 {
-		return failf(Unsupported, "xz: block flags %#x", flags)
+		return failf(fileformat.Unsupported, "xz: block flags %#x", flags)
 	}
 	var err error
 	z.packed, z.plain = xzNone, xzNone
@@ -205,7 +207,7 @@ func (z *xzReader) header(h []byte) error {
 	}
 	last := filters[len(filters)-1]
 	if last.id != 0x21 {
-		return failf(Unsupported, "xz: compression %#x", last.id)
+		return failf(fileformat.Unsupported, "xz: compression %#x", last.id)
 	}
 	if z.block, err = openLZMA2(last.props, &z.in); err != nil {
 		return err
@@ -223,7 +225,7 @@ func (z *xzReader) header(h []byte) error {
 			}
 			z.block = f
 		default:
-			return failf(Unsupported, "xz: filter %#x", id)
+			return failf(fileformat.Unsupported, "xz: filter %#x", id)
 		}
 	}
 	z.size = 0
@@ -244,7 +246,7 @@ func (z *xzReader) header(h []byte) error {
 // dictionary.
 func openLZMA2(props []byte, r io.Reader) (io.Reader, error) {
 	if len(props) != 1 || props[0] > 40 {
-		return nil, failf(Corrupt, "bad LZMA2 properties")
+		return nil, failf(fileformat.Corrupt, "bad LZMA2 properties")
 	}
 	dict := int64(2|props[0]&1) << (props[0]/2 + 11)
 	if err := checkDictionary(dict); err != nil {

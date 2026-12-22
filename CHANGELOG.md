@@ -53,6 +53,9 @@ All notable changes are documented here, following
   "no volumes found on image" and `identify` listed none. A UAC collection reads as before.
 - `identify` names more containers in `image.format`: `rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
   `lzip`, `lzma`, `lz4`, `compress` and `cab`.
+- Formats are named, and the outcomes worded, by gopinfo's `fileformat` package, so every tool that
+  imports it says the same of a file. gomount keeps no detection of its own but for a split ZIP, which
+  shows at its end and by the parts beside it.
 - New dependencies, all pure Go, so the binary stays static with CGO off: `nwaples/rardecode/v2`,
   `bodgit/sevenzip`, `ulikunitz/xz`, `klauspost/compress`, `stangelandcl/ppmd` and
   `pierrec/lz4/v4`. The RAR 1.5 decoder comes with a condition of UnRAR's (`THIRD_PARTY_NOTICES.md`).

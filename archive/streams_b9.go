@@ -5,6 +5,8 @@ import (
 	"io"
 	"math/bits"
 	"slices"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // ncompress up to 5.0 at -b 9 never widens its codes, yet makes one table
@@ -27,9 +29,9 @@ const (
 )
 
 var (
-	errNineBits   = failf(Corrupt, "compress: written by ncompress -b 9, which lost a bit that the next byte needs")
-	errNineOrTen  = failf(Corrupt, "compress: reads as 9-bit codes and as 10-bit ones, and nothing tells which")
-	errNineDamage = failf(Corrupt, "compress: codes that ncompress -b 9 does not write")
+	errNineBits   = failf(fileformat.Corrupt, "compress: written by ncompress -b 9, which lost a bit that the next byte needs")
+	errNineOrTen  = failf(fileformat.Corrupt, "compress: reads as 9-bit codes and as 10-bit ones, and nothing tells which")
+	errNineDamage = failf(fileformat.Corrupt, "compress: codes that ncompress -b 9 does not write")
 )
 
 // nineTable is a table of LZW strings by what the search asks of them.

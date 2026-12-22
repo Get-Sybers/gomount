@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const (
@@ -80,7 +82,7 @@ scan:
 		return readUDF(r, false)
 	}
 	if primary == nil {
-		return failf(Corrupt, "iso9660: no primary volume descriptor")
+		return failf(fileformat.Corrupt, "iso9660: no primary volume descriptor")
 	}
 	// The primary tree reads first when Rock Ridge gives it real names, else
 	// the Joliet one. The other follows for the files the first does not
@@ -126,7 +128,7 @@ scan:
 		}
 	}
 	if end > src.size {
-		return failf(Truncated, "iso9660: the image ends at %d of %d bytes", src.size, end)
+		return failf(fileformat.Truncated, "iso9660: the image ends at %d of %d bytes", src.size, end)
 	}
 	return udfErr
 }
@@ -148,7 +150,7 @@ func (r *isoReader) udf(rest bool) error {
 // at reads n bytes at off, whole.
 func (r *isoReader) at(off, n int64) ([]byte, error) {
 	if off < 0 || n < 0 || off+n > r.src.size {
-		return nil, failf(Truncated, "%d bytes at %d lie past the end of the image", n, off)
+		return nil, failf(fileformat.Truncated, "%d bytes at %d lie past the end of the image", n, off)
 	}
 	b := make([]byte, n)
 	if _, err := r.src.ra.ReadAt(b, off); err != nil {
@@ -177,7 +179,7 @@ func (r *isoReader) detectSUSP(primary []byte) {
 // record parses the directory record at the head of b, and its length.
 func (r *isoReader) record(b []byte) (isoRecord, int, error) {
 	bad := func() (isoRecord, int, error) {
-		return isoRecord{}, 0, failf(Corrupt, "iso9660: bad directory record")
+		return isoRecord{}, 0, failf(fileformat.Corrupt, "iso9660: bad directory record")
 	}
 	if len(b) < 34 {
 		return bad()
@@ -225,7 +227,7 @@ func (r *isoReader) record(b []byte) (isoRecord, int, error) {
 // dir walks one directory. rest visits only files no earlier tree handed out.
 func (r *isoReader) dir(d isoRecord, prefix string, depth int, rest bool) error {
 	if depth > isoMaxDepth || d.size > isoMaxDir || r.open[d.lba] {
-		return failf(Corrupt, "iso9660: %s: directories nest in a loop, too deep or too large", "/"+prefix)
+		return failf(fileformat.Corrupt, "iso9660: %s: directories nest in a loop, too deep or too large", "/"+prefix)
 	}
 	r.open[d.lba] = true
 	defer delete(r.open, d.lba)
@@ -275,7 +277,7 @@ func (r *isoReader) member(rec isoRecord, extents []isoRecord, prefix string, de
 	}
 	if rec.flags&isoDir != 0 || moved != 0 {
 		if e.Type != File && e.Type != Dir {
-			return failf(Corrupt, "iso9660: /%s: a directory that is a %s", e.name, e.Type)
+			return failf(fileformat.Corrupt, "iso9660: /%s: a directory that is a %s", e.name, e.Type)
 		}
 		e.Type = Dir
 		if moved != 0 { // a directory too deep for ISO 9660, kept elsewhere

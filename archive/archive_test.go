@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Get-Sybers/gomount/fsx"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // The tree every generated fixture holds (testdata/gen.sh).
@@ -114,7 +115,7 @@ func wantClean(t *testing.T, rep *Report) {
 	}
 }
 
-func wantOutcomes(t *testing.T, rep *Report, want map[Outcome]int) {
+func wantOutcomes(t *testing.T, rep *Report, want map[fileformat.Kind]int) {
 	t.Helper()
 	if fmt.Sprint(rep.Outcomes) != fmt.Sprint(want) {
 		t.Errorf("outcomes = %v, want %v (%v)", rep.Outcomes, want, rep.Problems)
@@ -126,30 +127,30 @@ func TestFormats(t *testing.T) {
 	upper := map[string]string{"/HELLO.TXT": helloText, "/DOCS/LINK.URL": linkText, "/DOCS/LONG.TXT": longText()}
 	for _, tc := range []struct {
 		file   string
-		format Format
+		format fileformat.Format
 		want   map[string]string
 	}{
-		{"solid.7z", SevenZip, tree},
-		{"tree.ppmd.7z", SevenZip, tree},
-		{"tree.bzip2.zip", Zip, tree},
-		{"tree.lzma.zip", Zip, tree},
-		{"tree.xz.zip", Zip, tree},
-		{"tree.deflate64.zip", Zip, tree},
-		{"tree.ppmd.zip", Zip, tree},
-		{"tree.tar.gz", TarGzip, tree},
-		{"tree.tar.bz2", TarBzip2, tree},
-		{"tree.tar.xz", TarXZ, tree},
-		{"tree.tar.zst", TarZstd, tree},
-		{"tree.tar.lz", TarLzip, tree},
-		{"tree.tar.lzma", TarLZMA, tree},
-		{"tree.tar.lz4", TarLZ4, tree},
-		{"tree.tar.Z", TarZ, tree},
-		{"tree.cab", CAB, tree},
-		{"tree.stored.cab", CAB, tree},
-		{"rockridge.iso", ISO9660, tree},
-		{"joliet.iso", ISO9660, tree},
-		{"plain.iso", ISO9660, upper},
-		{"udf.iso", ISO9660, tree},
+		{"solid.7z", fileformat.SevenZip, tree},
+		{"tree.ppmd.7z", fileformat.SevenZip, tree},
+		{"tree.bzip2.zip", fileformat.ZIP, tree},
+		{"tree.lzma.zip", fileformat.ZIP, tree},
+		{"tree.xz.zip", fileformat.ZIP, tree},
+		{"tree.deflate64.zip", fileformat.ZIP, tree},
+		{"tree.ppmd.zip", fileformat.ZIP, tree},
+		{"tree.tar.gz", fileformat.TarGzip, tree},
+		{"tree.tar.bz2", fileformat.TarBzip2, tree},
+		{"tree.tar.xz", fileformat.TarXZ, tree},
+		{"tree.tar.zst", fileformat.TarZstd, tree},
+		{"tree.tar.lz", fileformat.TarLzip, tree},
+		{"tree.tar.lzma", fileformat.TarLZMA, tree},
+		{"tree.tar.lz4", fileformat.TarLZ4, tree},
+		{"tree.tar.Z", fileformat.TarZ, tree},
+		{"tree.cab", fileformat.CAB, tree},
+		{"tree.stored.cab", fileformat.CAB, tree},
+		{"rockridge.iso", fileformat.ISO9660, tree},
+		{"joliet.iso", fileformat.ISO9660, tree},
+		{"plain.iso", fileformat.ISO9660, upper},
+		{"udf.iso", fileformat.ISO9660, tree},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			a := open(t, fixture(t, tc.file), nil)
@@ -204,21 +205,21 @@ func readPath(t *testing.T, fsys *FS, p string) string {
 func TestRARFixtures(t *testing.T) {
 	for _, tc := range []struct {
 		file     string
-		format   Format
+		format   fileformat.Format
 		files    int
-		outcomes map[Outcome]int
+		outcomes map[fileformat.Kind]int
 	}{
-		{"rar202-comment-nopsw.rar", RAR, 2, nil},
-		{"rar15-comment.rar", RAR, 2, nil}, // one packed by 1.5's own method, one stored
-		{"rar3-solid.rar", RAR, 2, nil},
-		{"rar3-versions.rar", RAR, 3, nil},
-		{"rar3-comment-psw.rar", RAR, 2, map[Outcome]int{Encrypted: 2}},
-		{"rar3-comment-hpsw.rar", RAR, 0, map[Outcome]int{Encrypted: 1}},
-		{"rar5-crc.rar", RAR5, 2, nil},
-		{"rar5-solid.rar", RAR5, 2, nil},
-		{"rar5-psw.rar", RAR5, 2, map[Outcome]int{Encrypted: 2}},
-		{"rar5-vols.part3.rar", RAR5, 0, map[Outcome]int{Unsupported: 1}},
-		{"rar5-hpsw.rar", RAR5, 0, map[Outcome]int{Encrypted: 1}},
+		{"rar202-comment-nopsw.rar", fileformat.RAR, 2, nil},
+		{"rar15-comment.rar", fileformat.RAR, 2, nil}, // one packed by 1.5's own method, one stored
+		{"rar3-solid.rar", fileformat.RAR, 2, nil},
+		{"rar3-versions.rar", fileformat.RAR, 3, nil},
+		{"rar3-comment-psw.rar", fileformat.RAR, 2, map[fileformat.Kind]int{fileformat.Encrypted: 2}},
+		{"rar3-comment-hpsw.rar", fileformat.RAR, 0, map[fileformat.Kind]int{fileformat.Encrypted: 1}},
+		{"rar5-crc.rar", fileformat.RAR5, 2, nil},
+		{"rar5-solid.rar", fileformat.RAR5, 2, nil},
+		{"rar5-psw.rar", fileformat.RAR5, 2, map[fileformat.Kind]int{fileformat.Encrypted: 2}},
+		{"rar5-vols.part3.rar", fileformat.RAR5, 0, map[fileformat.Kind]int{fileformat.Unsupported: 1}},
+		{"rar5-hpsw.rar", fileformat.RAR5, 0, map[fileformat.Kind]int{fileformat.Encrypted: 1}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			a := open(t, fixture(t, tc.file), nil)
@@ -278,12 +279,12 @@ func TestEncrypted(t *testing.T) {
 	for file, files := range map[string]int{"encrypted.zip": 3, "encrypted.7z": 3, "encrypted-stored.7z": 3, "encrypted-names.7z": 0} {
 		t.Run(file, func(t *testing.T) {
 			gs, rep := walkAll(t, open(t, fixture(t, file), nil))
-			wantOutcomes(t, rep, map[Outcome]int{Encrypted: max(files, 1)})
+			wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Encrypted: max(files, 1)})
 			if len(gs) != files {
 				t.Errorf("%d members, want %d", len(gs), files)
 			}
 			for _, g := range gs {
-				if g.body != "" || g.m.Size == 0 || g.m.Outcome != Encrypted {
+				if g.body != "" || g.m.Size == 0 || g.m.Outcome != fileformat.Encrypted {
 					t.Errorf("%s: %+v", g.m.Path, g.m)
 				}
 			}
@@ -308,7 +309,7 @@ func TestTruncated(t *testing.T) {
 					continue // cut inside its magic: no archive any more
 				}
 				_, rep := walkAll(t, a)
-				if rep.Outcomes[Truncated] == 0 {
+				if rep.Outcomes[fileformat.Truncated] == 0 {
 					t.Errorf("cut at %d%%: outcomes %v (%v)", percent, rep.Outcomes, rep.Problems)
 				}
 			}
@@ -337,7 +338,7 @@ func TestCorrupt(t *testing.T) {
 					continue
 				}
 				gs, rep := walkAll(t, a)
-				if rep.Count() > 0 || a.Format() == ISO9660 {
+				if rep.Count() > 0 || a.Format() == fileformat.ISO9660 {
 					continue // reported; ISO 9660 has no checksum
 				}
 				for p, body := range bodies(gs) {
@@ -577,11 +578,11 @@ func TestNested(t *testing.T) {
 	for _, g := range gs {
 		switch g.m.Path {
 		case "/in/a.rar":
-			if g.m.Nested != RAR || g.m.Format != Zip || g.m.Nesting != nil {
+			if g.m.Nested != fileformat.RAR || g.m.Format != fileformat.ZIP || g.m.Nesting != nil {
 				t.Errorf("%+v", g.m)
 			}
 		case "/b.tar.gz!/c.zip!/mimetype":
-			if g.m.Format != Zip || fmt.Sprint(g.m.Nesting) != "[/b.tar.gz /b.tar.gz!/c.zip]" {
+			if g.m.Format != fileformat.ZIP || fmt.Sprint(g.m.Nesting) != "[/b.tar.gz /b.tar.gz!/c.zip]" {
 				t.Errorf("%+v", g.m)
 			}
 		}
@@ -598,7 +599,7 @@ func TestNestedProblems(t *testing.T) {
 	broken := zipOf(t, file{"x", strings.Repeat("x", 5000)})
 	data := zipOf(t, file{"cut.zip", string(broken[:len(broken)-30])}, file{"locked.rar", string(fixture(t, "rar5-hpsw.rar"))}, file{"ok.txt", "ok"})
 	gs, rep := walkAll(t, open(t, data, nil))
-	wantOutcomes(t, rep, map[Outcome]int{Truncated: 1, Encrypted: 1})
+	wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Truncated: 1, fileformat.Encrypted: 1})
 	for i, want := range []string{"/cut.zip", "/locked.rar"} {
 		if p := rep.Problems[i]; p.Path != want || !p.Archive {
 			t.Errorf("problem %d = %+v", i, p)
@@ -633,7 +634,7 @@ func TestLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, rep := walkAll(t, open(t, tc.data, &tc.limits))
-			wantOutcomes(t, rep, map[Outcome]int{Limit: 1})
+			wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Limit: 1})
 			if rep.Members != tc.members || !strings.Contains(rep.Problems[0].Detail, tc.detail) {
 				t.Errorf("members %d, problems %v", rep.Members, rep.Problems)
 			}
@@ -677,7 +678,7 @@ func TestEPUB(t *testing.T) {
 	a := open(t, epub(t), nil)
 	gs, rep := walkAll(t, a)
 	wantClean(t, rep)
-	if b := bodies(gs); a.Format() != Zip || len(b) != 2 || b["/mimetype"] != "application/epub+zip" || b["/OEBPS/ch1.xhtml"] != "<p>one</p>" {
+	if b := bodies(gs); a.Format() != fileformat.ZIP || len(b) != 2 || b["/mimetype"] != "application/epub+zip" || b["/OEBPS/ch1.xhtml"] != "<p>one</p>" {
 		t.Errorf("%s: %v", a.Format(), b)
 	}
 }
@@ -685,8 +686,8 @@ func TestEPUB(t *testing.T) {
 // TestCompressedFileFormats: a stream that holds no tar is one file, in every
 // compression.
 func TestCompressedFileFormats(t *testing.T) {
-	for name, format := range map[string]Format{"long.txt.gz": Gzip, "long.txt.bz2": Bzip2, "long.txt.xz": XZ, "long.txt.zst": Zstd, "long.txt.lz": Lzip,
-		"long.txt.lzma": LZMA, "long.txt.lz4": LZ4, "long.txt.Z": Compress} {
+	for name, format := range map[string]fileformat.Format{"long.txt.gz": fileformat.Gzip, "long.txt.bz2": fileformat.Bzip2, "long.txt.xz": fileformat.XZ, "long.txt.zst": fileformat.Zstd, "long.txt.lz": fileformat.Lzip,
+		"long.txt.lzma": fileformat.LZMA, "long.txt.lz4": fileformat.LZ4, "long.txt.Z": fileformat.Compress} {
 		data, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -722,7 +723,7 @@ func TestCompressedFile(t *testing.T) {
 		t.Errorf("two members = %q", gs[0].body)
 	}
 	_, rep = walkAll(t, open(t, append(bytes.Clone(data), "appended"...), nil))
-	wantOutcomes(t, rep, map[Outcome]int{Corrupt: 1})
+	wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Corrupt: 1})
 	if n := contentName("a.TXT.gz"); n != "a.TXT" {
 		t.Errorf("contentName = %q", n)
 	}
@@ -832,7 +833,7 @@ func TestCountingIsBounded(t *testing.T) {
 	if want := fmt.Sprint([]int64{size, memoryCap, memoryCap}); fmt.Sprint(sizes) != want {
 		t.Errorf("sizes = %v, want %s", sizes, want)
 	}
-	if rep.Outcomes[Limit] == 0 || sizes[2] != memoryCap {
+	if rep.Outcomes[fileformat.Limit] == 0 || sizes[2] != memoryCap {
 		t.Errorf("outcomes = %v", rep.Outcomes)
 	}
 }
@@ -844,7 +845,7 @@ func TestShortLargeMember(t *testing.T) {
 	data := tarOfFiles(t, file{"big", strings.Repeat("x", size)})
 	a := open(t, data[:memoryCap+1<<20], nil)
 	gs, rep := walkAll(t, a)
-	if rep.Outcomes[Truncated] == 0 {
+	if rep.Outcomes[fileformat.Truncated] == 0 {
 		t.Errorf("outcomes = %v", rep.Outcomes)
 	}
 	if len(gs[0].body) != size || gs[0].body[size-1] != 0 || gs[0].body[memoryCap] != 'x' {
@@ -913,7 +914,7 @@ func TestCABStoredLZX(t *testing.T) {
 	}
 	for _, method := range []uint16{0x0e03, 0x0902, 0x0004} { // a window no format has, and no such method
 		_, rep = walkAll(t, open(t, cabOf(method, block, len(body), "q.txt"), nil))
-		wantOutcomes(t, rep, map[Outcome]int{Corrupt: 1})
+		wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Corrupt: 1})
 	}
 }
 
@@ -975,37 +976,6 @@ func TestSevenZipFalseCounts(t *testing.T) {
 	}
 }
 
-func TestSniff(t *testing.T) {
-	v7 := make([]byte, 1024)
-	copy(v7, "old.txt")
-	copy(v7[100:], "0000644\x000000000\x000000000\x0000000000000\x0000000000000\x00")
-	var sum int
-	for i := range 512 {
-		if i >= 148 && i < 156 {
-			sum += ' '
-		} else {
-			sum += int(v7[i])
-		}
-	}
-	copy(v7[148:], fmt.Sprintf("%06o\x00 ", sum))
-	for _, tc := range []struct {
-		name string
-		head []byte
-		want Format
-	}{
-		{"a tar from before ustar", v7, Tar},
-		{"an empty zip", append([]byte("PK\x05\x06"), make([]byte, 18)...), Zip},
-		{"zeros", make([]byte, sniffLen), ""},
-		{"text", []byte("BZh is how bzip2 files start"), ""},
-		{"an MBR", append(make([]byte, 510), 0x55, 0xaa), ""},
-		{"nothing", nil, ""},
-	} {
-		if got := Sniff(tc.head); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestFSWalkReportsProblems(t *testing.T) {
 	a := open(t, fixture(t, "encrypted.zip"), nil)
 	n := 0
@@ -1015,7 +985,7 @@ func TestFSWalkReportsProblems(t *testing.T) {
 	}
 	if _, err := a.FS().Open("/hello.txt"); err == nil {
 		rc, _ := a.FS().Open("/hello.txt")
-		if _, err := io.ReadAll(rc); OutcomeOf(err) != Encrypted {
+		if _, err := io.ReadAll(rc); OutcomeOf(err) != fileformat.Encrypted {
 			t.Errorf("reading an encrypted member: %v", err)
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 	"io"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // The 7z reader allocates by the counts a header claims, before it reads what
@@ -41,21 +43,21 @@ const max7zCoderStreams = 32
 func check7zHeader(src source) (err error) {
 	var h [32]byte
 	if n, _ := src.ra.ReadAt(h[:], 0); n < len(h) {
-		return failf(Truncated, "7z: the archive ends in its first header")
+		return failf(fileformat.Truncated, "7z: the archive ends in its first header")
 	}
 	// the library would look for another signature further on
 	if crc32.ChecksumIEEE(h[12:]) != binary.LittleEndian.Uint32(h[8:]) {
-		return failf(Corrupt, "7z: the start header's checksum does not hold")
+		return failf(fileformat.Corrupt, "7z: the start header's checksum does not hold")
 	}
 	off, size := binary.LittleEndian.Uint64(h[12:]), binary.LittleEndian.Uint64(h[20:])
 	if room := uint64(src.size) - 32; off > room || size > room-off {
-		return failf(Truncated, "7z: the archive ends before its directory: %d bytes, %d of them there", 32+off+size, src.size)
+		return failf(fileformat.Truncated, "7z: the archive ends before its directory: %d bytes, %d of them there", 32+off+size, src.size)
 	}
 	if size == 0 {
 		return nil // an empty archive
 	}
 	if size > max7zHeader {
-		return failf(Limit, "7z: a %d byte directory: more than the %d gomount reads", size, max7zHeader)
+		return failf(fileformat.Limit, "7z: a %d byte directory: more than the %d gomount reads", size, max7zHeader)
 	}
 	b := make([]byte, size)
 	if _, err := src.ra.ReadAt(b, int64(32+off)); err != nil && !isEOF(err) {
@@ -67,7 +69,7 @@ func check7zHeader(src source) (err error) {
 			if !ok {
 				panic(r)
 			}
-			err = failf(Corrupt, "7z: bad directory: %s", string(e))
+			err = failf(fileformat.Corrupt, "7z: bad directory: %s", string(e))
 		}
 	}()
 	p := &sevenParser{b: b}
@@ -102,13 +104,13 @@ func decode7zHeader(src source, pos uint64, coders []sevenCoder, size uint64) ([
 		}
 	}
 	if pos > uint64(src.size)-32 {
-		return nil, failf(Corrupt, "7z: its directory lies outside the archive")
+		return nil, failf(fileformat.Corrupt, "7z: its directory lies outside the archive")
 	}
 	if size > max7zHeader {
-		return nil, failf(Limit, "7z: a %d byte directory: more than the %d gomount reads", size, max7zHeader)
+		return nil, failf(fileformat.Limit, "7z: a %d byte directory: more than the %d gomount reads", size, max7zHeader)
 	}
 	if len(coders) != 1 {
-		return nil, failf(Unsupported, "7z: a directory packed by %d methods", len(coders))
+		return nil, failf(fileformat.Unsupported, "7z: a directory packed by %d methods", len(coders))
 	}
 	var r io.Reader = io.NewSectionReader(src.ra, int64(32+pos), src.size-32-int64(pos))
 	switch c := coders[0]; {
@@ -119,7 +121,7 @@ func decode7zHeader(src source, pos uint64, coders []sevenCoder, size uint64) ([
 			return nil, err
 		}
 	default:
-		return nil, failf(Unsupported, "7z: a directory packed by method %x", c.id)
+		return nil, failf(fileformat.Unsupported, "7z: a directory packed by method %x", c.id)
 	}
 	return io.ReadAll(io.LimitReader(r, int64(size)))
 }

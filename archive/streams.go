@@ -2,12 +2,14 @@ package archive
 
 import (
 	"bufio"
-	"encoding/binary"
+	"bytes"
 	"errors"
 	"io"
 
 	"github.com/pierrec/lz4/v4"
 	"github.com/ulikunitz/xz/lzma"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // ---- compress ---------------------------------------------------------------
@@ -48,7 +50,7 @@ func openCompress(r io.Reader) (io.Reader, error) {
 	}
 	z := &lzwReader{r: br, maxBits: uint(h[2] & 0x1f), reset: h[2]&0x80 != 0, bits: 9, last: -1}
 	if h[0] != 0x1f || h[1] != 0x9d || z.maxBits < 9 || z.maxBits > 16 {
-		return nil, failf(Corrupt, "compress: bad header")
+		return nil, failf(fileformat.Corrupt, "compress: bad header")
 	}
 	if z.maxBits == 9 {
 		z.maxBits = 10 // what compress 4.0 did, and the readers all take it to mean
@@ -173,7 +175,7 @@ func (z *lzwReader) step() error {
 func (z *lzwReader) take(c, full int) error {
 	if z.last < 0 {
 		if c > 255 {
-			return failf(Corrupt, "compress: the table starts with code %d", c)
+			return failf(fileformat.Corrupt, "compress: the table starts with code %d", c)
 		}
 		z.last, z.first = c, byte(c)
 		z.stack[0], z.n = byte(c), 1
@@ -185,7 +187,7 @@ func (z *lzwReader) take(c, full int) error {
 	at := c
 	if c >= z.next {
 		if c > z.next || z.next == full {
-			return failf(Corrupt, "compress: code %d of %d", c, z.next)
+			return failf(fileformat.Corrupt, "compress: code %d of %d", c, z.next)
 		}
 		z.stack[0], z.n = z.first, 1 // the entry this very code makes
 		at = z.last
@@ -297,41 +299,14 @@ func (z *lz4Reader) Read(p []byte) (int, error) {
 		if len(head) == 0 {
 			return 0, err
 		}
-		if len(head) < 4 || !isLZ4(binary.LittleEndian.Uint32(head)) {
-			return 0, failf(Corrupt, "lz4: data after the end of the stream")
+		if fileformat.Sniff(append(bytes.Clone(head), 0, 0, 0)) != fileformat.LZ4 { // a head of seven is asked for
+			return 0, failf(fileformat.Corrupt, "lz4: data after the end of the stream")
 		}
 		z.zr.Reset(z.br)
 	}
 }
 
-func isLZ4(magic uint32) bool {
-	return magic == 0x184d2204 || magic == 0x184c2102 || magic&^0xf == 0x184d2a50 // a frame, a legacy one, one to skip
-}
-
 // ---- LZMA alone ---------------------------------------------------------------
-
-// isLZMA recognises the header of a .lzma file. It has no magic: the
-// properties, a dictionary size of a form the encoders write, a plausible
-// unpacked size or none, and the zero byte every range coder starts with have
-// to come together.
-func isLZMA(head []byte) bool {
-	if len(head) < 18 || head[0] >= 9*5*5 || head[13] != 0 {
-		return false
-	}
-	if lc, lp := head[0]%9, head[0]/9%5; lc+lp > 4 {
-		return false
-	}
-	dict := binary.LittleEndian.Uint32(head[1:])
-	size := binary.LittleEndian.Uint64(head[5:])
-	top := dict
-	for top&(top-1) != 0 {
-		top &= top - 1
-	}
-	if dict < 4<<10 || dict != top && dict != top|top>>1 && dict != 1<<32-1 {
-		return false
-	}
-	return size == 1<<64-1 || size > 0 && size < 1<<38
-}
 
 // openLZMAFile reads a .lzma file. lzma holds nothing back past its end, so
 // anything there is data no lzma tool would show.
@@ -353,7 +328,7 @@ func (z *lzmaFile) Read(p []byte) (int, error) {
 	n, err := z.d.Read(p)
 	if isEOF(err) {
 		if _, end := z.br.Peek(1); end == nil {
-			err = failf(Corrupt, "lzma: data after the end of the stream")
+			err = failf(fileformat.Corrupt, "lzma: data after the end of the stream")
 		}
 	}
 	return n, err

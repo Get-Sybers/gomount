@@ -20,6 +20,7 @@ import (
 	"github.com/Get-Sybers/gomount/image"
 	"github.com/Get-Sybers/gomount/lvm"
 	"github.com/Get-Sybers/gomount/uac"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 	"github.com/Get-Sybers/gopinfo/tstamp"
 )
 
@@ -78,7 +79,7 @@ type identifyArchive struct {
 	Files    int                     `json:"files"`
 	Bytes    int64                   `json:"bytes"` // the files' declared sizes
 	Nested   []identifyNested        `json:"nested,omitempty"`
-	Outcomes map[archive.Outcome]int `json:"outcomes,omitempty"` // encrypted | truncated | corrupt | unsupported | limit
+	Outcomes map[fileformat.Kind]int `json:"outcomes,omitempty"` // encrypted | truncated | corrupt | unsupported | limit
 	Problems []identifyProblem       `json:"problems,omitempty"` // the first of them
 }
 

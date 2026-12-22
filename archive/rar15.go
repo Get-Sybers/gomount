@@ -8,6 +8,8 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // rar15 reads the members RAR 1.5's own method packed. rardecode lists them
@@ -87,7 +89,7 @@ func (r *rar15) scan(src source, first string, set bool) error {
 			}
 			continue
 		}
-		if len(r.parts) > 4096 || Sniff(readHead(p, p.size)) != RAR {
+		if len(r.parts) > 4096 || fileformat.Detect(p, p.size) != fileformat.RAR {
 			return nil
 		}
 		r.volume(p.source())
@@ -107,7 +109,7 @@ func (r *rar15) volume(src source) {
 		}
 		kind, flags, size := h[2], binary.LittleEndian.Uint16(h[3:]), int64(binary.LittleEndian.Uint16(h[5:]))
 		if size < 7 {
-			r.end = failf(Corrupt, "rar: bad block header")
+			r.end = failf(fileformat.Corrupt, "rar: bad block header")
 			return
 		}
 		h = make([]byte, size)
@@ -125,7 +127,7 @@ func (r *rar15) volume(src source) {
 		case 0x74:
 			var ok bool
 			if data, ok = r.file(src, h, flags, off+size, data); !ok {
-				r.end = failf(Corrupt, "rar: bad file header")
+				r.end = failf(fileformat.Corrupt, "rar: bad file header")
 				return
 			}
 		}
@@ -202,7 +204,7 @@ func (r *rar15) list(b *budget, yield func(*entry) error) error {
 		case m.old():
 			e.open = func() (io.Reader, error) { return r.open(n, b) }
 		default:
-			e.err = failf(Unsupported, "rar: packed by another version than the archive")
+			e.err = failf(fileformat.Unsupported, "rar: packed by another version than the archive")
 		}
 		if m.host == 3 {
 			e.Mode = m.attr & 0o7777
