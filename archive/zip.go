@@ -10,7 +10,6 @@ import (
 	"io/fs"
 
 	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
 	"github.com/ulikunitz/xz/lzma"
 )
 
@@ -24,6 +23,21 @@ const (
 )
 
 func readZip(src source, b *budget, yield func(*entry) error) error {
+	if isSplitZip(src) {
+		whole, missing, done, err := joinZip(src)
+		defer done()
+		if err != nil {
+			return err
+		}
+		if err := readZipMembers(whole, b, yield); err != nil {
+			return err
+		}
+		return missing
+	}
+	return readZipMembers(src, b, yield)
+}
+
+func readZipMembers(src source, b *budget, yield func(*entry) error) error {
 	zr, err := zip.NewReader(src.ra, src.size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		if errors.Is(err, zip.ErrFormat) && !hasZipDirectory(src) {
@@ -81,8 +95,7 @@ func hasZipDirectory(src source) bool {
 	return bytes.Contains(tail[:got], []byte("PK\x05\x06"))
 }
 
-// registerZipMethods adds the methods past store and deflate. Deflate64 (9)
-// and PPMd (98) stay unsupported.
+// registerZipMethods adds the methods past store and deflate.
 func registerZipMethods(zr *zip.Reader) {
 	reg := func(method uint16, open func(io.Reader) (io.Reader, error)) {
 		zr.RegisterDecompressor(method, func(r io.Reader) io.ReadCloser {
@@ -93,6 +106,9 @@ func registerZipMethods(zr *zip.Reader) {
 			return io.NopCloser(d)
 		})
 	}
+	var model []byte // PPMd's memory, for one member after another
+	reg(9, func(r io.Reader) (io.Reader, error) { return openDeflate64(r), nil })
+	reg(98, func(r io.Reader) (io.Reader, error) { return openPPMd(r, &model) })
 	reg(12, func(r io.Reader) (io.Reader, error) { return bzip2.NewReader(r), nil })
 	reg(14, openZipLZMA)
 	reg(93, openZstd)
@@ -121,10 +137,6 @@ func openZipLZMA(r io.Reader) (io.Reader, error) {
 func openLZMA(props []byte, size uint64, r io.Reader) (io.Reader, error) {
 	h := binary.LittleEndian.AppendUint64(bytes.Clone(props), size)
 	return lzma.ReaderConfig{DictCap: maxDictionary}.NewReader(prefixed(h, r))
-}
-
-func openXZ(r io.Reader) (io.Reader, error) {
-	return xz.ReaderConfig{DictCap: maxDictionary}.NewReader(r)
 }
 
 func openZstd(r io.Reader) (io.Reader, error) {

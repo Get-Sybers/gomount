@@ -275,10 +275,10 @@ func Format(path string) string {
 		return "vhd"
 	}
 	// the archive containers: an ordinary archive, or a UAC collection. The
-	// ISO 9660 descriptor sits past the boot area and decides nothing here
+	// ISO 9660 or UDF descriptor sits past the boot area and decides nothing here
 	// (resolveVolumes weighs it against what else the media holds).
 	if statErr == nil {
-		if a := archive.Detect(f, st.Size()); a != "" && a != archive.ISO9660 {
+		if a := archive.Detect(f, st.Size()); a != "" && a != archive.ISO9660 && a != archive.UDF {
 			return string(a)
 		}
 	}

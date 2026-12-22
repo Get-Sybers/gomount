@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"io/fs"
 	"strconv"
 	"strings"
 )
@@ -42,7 +43,11 @@ const (
 	XZ       Format = "xz"
 	Zstd     Format = "zstd"
 	Lzip     Format = "lzip"
-	ISO9660  Format = "iso9660"
+	LZMA     Format = "lzma"
+	LZ4      Format = "lz4"
+	Compress Format = "compress" // .Z
+	ISO9660  Format = "iso9660"  // UDF beside it included
+	UDF      Format = "udf"      // UDF alone
 	CAB      Format = "cab"
 
 	TarGzip  Format = "tar.gz"
@@ -50,10 +55,14 @@ const (
 	TarXZ    Format = "tar.xz"
 	TarZstd  Format = "tar.zst"
 	TarLzip  Format = "tar.lz"
+	TarLZMA  Format = "tar.lzma"
+	TarLZ4   Format = "tar.lz4"
+	TarZ     Format = "tar.Z"
 )
 
 // tarOf is what a compressed stream is called when it holds a tar.
-var tarOf = map[Format]Format{Gzip: TarGzip, Bzip2: TarBzip2, XZ: TarXZ, Zstd: TarZstd, Lzip: TarLzip}
+var tarOf = map[Format]Format{Gzip: TarGzip, Bzip2: TarBzip2, XZ: TarXZ, Zstd: TarZstd, Lzip: TarLzip, LZMA: TarLZMA,
+	LZ4: TarLZ4, Compress: TarZ}
 
 // sniffLen is the head Sniff needs: the ISO 9660 volume descriptor sits at
 // 32 KiB, every other magic in the first tar block.
@@ -85,12 +94,20 @@ func Sniff(head []byte) Format {
 		return Zstd
 	case has(0, "LZIP\x01"):
 		return Lzip
+	case len(head) > 6 && isLZ4(binary.LittleEndian.Uint32(head)):
+		return LZ4
+	case has(0, "\x1f\x9d") && len(head) > 2 && head[2]&0x60 == 0 && head[2]&0x1f >= 9 && head[2]&0x1f <= 16:
+		return Compress
 	case has(0, "MSCF\x00\x00\x00\x00") && len(head) > 25 && head[25] == 1: // reserved field, major version
 		return CAB
 	case isTarHeader(head):
 		return Tar
 	case has(isoDescriptors+1, "CD001"):
 		return ISO9660
+	case has(isoDescriptors+1, "BEA01"): // what UDF opens with
+		return UDF
+	case isLZMA(head):
+		return LZMA
 	}
 	return ""
 }
@@ -158,6 +175,9 @@ var DefaultLimits = Limits{Members: 500_000, Bytes: 32 << 30, Depth: 5}
 type Options struct {
 	Name   string  // the archive's own file name; it names the content of a compressed single file
 	Limits *Limits // nil is DefaultLimits
+	// Dir is the directory the archive lies in, where the other parts of a set
+	// are looked up. Nil: a part is read on its own.
+	Dir fs.FS
 }
 
 // Archive is one recognised archive. It holds no resource of its own: the
@@ -167,6 +187,7 @@ type Archive struct {
 	size   int64
 	format Format
 	name   string
+	dir    fs.FS
 	limits Limits
 	index  *index // built by the first call that needs the tree
 }
@@ -177,10 +198,13 @@ type Archive struct {
 func Open(ra io.ReaderAt, size int64, opts Options) (a *Archive, ok bool) {
 	head := readHead(ra, size)
 	f := Sniff(head)
+	if (f == "" || f == Zip) && isSplitZip(source{ra: ra, size: size, name: opts.Name, dir: newNeighbours(opts.Dir)}) {
+		f = Zip
+	}
 	if f == "" {
 		return nil, false
 	}
-	a = &Archive{ra: ra, size: size, format: f, name: opts.Name, limits: DefaultLimits}
+	a = &Archive{ra: ra, size: size, format: f, name: opts.Name, dir: opts.Dir, limits: DefaultLimits}
 	if opts.Limits != nil {
 		a.limits = *opts.Limits
 	}

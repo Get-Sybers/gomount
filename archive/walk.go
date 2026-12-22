@@ -69,7 +69,8 @@ type entry struct {
 type source struct {
 	ra   io.ReaderAt
 	size int64
-	name string // the file or member name
+	name string      // the file or member name
+	dir  *neighbours // the directory the file is in; nil for a member
 }
 
 func (s source) reader() *io.SectionReader { return io.NewSectionReader(s.ra, 0, s.size) }
@@ -87,9 +88,10 @@ const maxProblems = 1000
 // Report is what one walk found.
 type Report struct {
 	Format   Format
-	Members  int   // nested ones included
-	Files    int   // the regular files among them
-	Bytes    int64 // the sizes those files declare
+	Volumes  []string // the files read, when the archive is a set of them
+	Members  int      // nested ones included
+	Files    int      // the regular files among them
+	Bytes    int64    // the sizes those files declare
 	Nested   []NestedArchive
 	Problems []Problem // the first maxProblems
 	Outcomes map[Outcome]int
@@ -182,7 +184,11 @@ func (a *Archive) Walk(visit func(*Item) error) (*Report, error) {
 func (a *Archive) walk(visit func(*Item) error, target []int, b *budget) (*Report, error) {
 	w := &walker{a: a, visit: visit, target: target, rep: &Report{Format: a.format}, budget: b,
 		counted: budget{left: a.limits.Bytes, limit: a.limits.Bytes}}
-	err := w.archive(a.format, source{ra: a.ra, size: a.size, name: a.name}, "", nil, nil, -1)
+	dir := newNeighbours(a.dir)
+	err := w.archive(a.format, source{ra: a.ra, size: a.size, name: a.name, dir: dir}, "", nil, nil, -1)
+	if dir != nil {
+		w.rep.Volumes = dir.used
+	}
 	if errors.Is(err, errStop) {
 		err = nil
 	}
@@ -259,7 +265,7 @@ func (w *walker) read(f Format, src source, yield func(*entry) error) (err error
 		return readRAR(src, f, w.budget, yield)
 	case SevenZip:
 		return read7z(src, w.budget, yield)
-	case ISO9660:
+	case ISO9660, UDF:
 		return readISO(src, w.budget, yield)
 	case CAB:
 		return readCAB(src, w.budget, yield)

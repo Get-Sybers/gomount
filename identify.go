@@ -72,7 +72,8 @@ type identifyCollection struct {
 // kind, and is absent when nothing was; the members themselves are `stream
 // --jsonl`.
 type identifyArchive struct {
-	Format   string                  `json:"format"` // zip | rar | rar5 | 7z | tar | tar.gz | … | iso9660 | cab
+	Format   string                  `json:"format"`            // zip | rar | rar5 | 7z | tar | tar.gz | … | iso9660 | cab
+	Volumes  []string                `json:"volumes,omitempty"` // the files of a set, whichever of them was named
 	Members  int                     `json:"members"`
 	Files    int                     `json:"files"`
 	Bytes    int64                   `json:"bytes"` // the files' declared sizes
@@ -185,7 +186,7 @@ func identifyImageFile(imgPath string, withHash bool, limits *archive.Limits) (*
 			doc.Image.SHA256 = h
 		}
 	}
-	vols, vgs, err := resolveVolumes(ra, size, archive.Options{Name: path.Base(imgPath), Limits: limits})
+	vols, vgs, err := resolveVolumes(ra, size, archiveOptions(imgPath, limits))
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +282,7 @@ func describeArchive(a *archive.Archive) (*identifyArchive, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &identifyArchive{Format: string(rep.Format), Members: rep.Members, Files: rep.Files, Bytes: rep.Bytes, Outcomes: rep.Outcomes}
+	d := &identifyArchive{Format: string(rep.Format), Volumes: rep.Volumes, Members: rep.Members, Files: rep.Files, Bytes: rep.Bytes, Outcomes: rep.Outcomes}
 	for _, n := range rep.Nested {
 		d.Nested = append(d.Nested, identifyNested{Path: n.Path, Format: string(n.Format), Members: n.Members})
 	}

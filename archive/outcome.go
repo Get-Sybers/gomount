@@ -54,6 +54,7 @@ var errEncrypted = failf(Encrypted, "encrypted: a password is needed")
 func OutcomeOf(err error) Outcome {
 	var own *outcomeError
 	var dict *lzma.ErrDictSize
+	var part *missingPart
 	is := func(targets ...error) bool {
 		for _, t := range targets {
 			if errors.Is(err, t) {
@@ -67,12 +68,14 @@ func OutcomeOf(err error) Outcome {
 		return ""
 	case errors.As(err, &own):
 		return own.outcome
+	case errors.As(err, &part):
+		return Truncated
 	case is(rardecode.ErrArchiveEncrypted, rardecode.ErrArchivedFileEncrypted, rardecode.ErrBadPassword):
 		return Encrypted
 	case is(rardecode.ErrDictionaryTooLarge, zstd.ErrWindowSizeExceeded, zstd.ErrDecoderSizeExceeded), errors.As(err, &dict):
 		return Limit
 	case is(zip.ErrAlgorithm, rardecode.ErrUnsupportedDecoder, rardecode.ErrUnknownDecoder, rardecode.ErrMultipleDecoders,
-		rardecode.ErrMultiVolume, rardecode.ErrBadVolumeNumber, rardecode.ErrUnknownVersion, rardecode.ErrUnknownEncryptMethod):
+		rardecode.ErrMultiVolume, rardecode.ErrBadVolumeNumber, rardecode.ErrUnknownVersion, rardecode.ErrUnknownEncryptMethod), isUnsupported7z(err):
 		return Unsupported
 	case is(io.ErrUnexpectedEOF, io.EOF, rardecode.ErrUnexpectedArcEnd, rardecode.ErrDecoderOutOfData):
 		return Truncated

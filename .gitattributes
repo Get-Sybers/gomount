@@ -12,6 +12,9 @@ Makefile text eol=lf
 *.zst binary
 *.bz2 binary
 *.lz binary
+*.lz4 binary
+*.lzma binary
+*.Z binary
 *.zip binary
 *.7z binary
 *.rar binary

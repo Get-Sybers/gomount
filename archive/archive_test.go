@@ -134,16 +134,22 @@ func TestFormats(t *testing.T) {
 		{"tree.bzip2.zip", Zip, tree},
 		{"tree.lzma.zip", Zip, tree},
 		{"tree.xz.zip", Zip, tree},
+		{"tree.deflate64.zip", Zip, tree},
+		{"tree.ppmd.zip", Zip, tree},
 		{"tree.tar.gz", TarGzip, tree},
 		{"tree.tar.bz2", TarBzip2, tree},
 		{"tree.tar.xz", TarXZ, tree},
 		{"tree.tar.zst", TarZstd, tree},
 		{"tree.tar.lz", TarLzip, tree},
+		{"tree.tar.lzma", TarLZMA, tree},
+		{"tree.tar.lz4", TarLZ4, tree},
+		{"tree.tar.Z", TarZ, tree},
 		{"tree.cab", CAB, tree},
 		{"tree.stored.cab", CAB, tree},
 		{"rockridge.iso", ISO9660, tree},
 		{"joliet.iso", ISO9660, tree},
 		{"plain.iso", ISO9660, upper},
+		{"udf.iso", ISO9660, tree},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			a := open(t, fixture(t, tc.file), nil)
@@ -203,7 +209,7 @@ func TestRARFixtures(t *testing.T) {
 		outcomes map[Outcome]int
 	}{
 		{"rar202-comment-nopsw.rar", RAR, 2, nil},
-		{"rar15-comment.rar", RAR, 2, map[Outcome]int{Unsupported: 1}}, // one packed by 1.5's own method, one stored
+		{"rar15-comment.rar", RAR, 2, nil}, // one packed by 1.5's own method, one stored
 		{"rar3-solid.rar", RAR, 2, nil},
 		{"rar3-versions.rar", RAR, 3, nil},
 		{"rar3-comment-psw.rar", RAR, 2, map[Outcome]int{Encrypted: 2}},
@@ -290,6 +296,7 @@ func TestEncrypted(t *testing.T) {
 func TestTruncated(t *testing.T) {
 	for _, file := range []string{
 		"solid.7z", "tree.ppmd.7z", "tree.bzip2.zip", "tree.lzma.zip", "tree.tar.gz", "tree.tar.bz2", "tree.tar.xz", "tree.tar.zst", "tree.tar.lz",
+		"tree.deflate64.zip", "tree.ppmd.zip", "tree.tar.lzma", "tree.tar.lz4", "tree.tar.Z", "filters.xz", "lzx.cab", "quantum.cab", "rar15-solid.rar",
 		"tree.cab", "tree.stored.cab", "rockridge.iso", "joliet.iso", "rar5-crc.rar", "rar3-solid.rar",
 	} {
 		t.Run(file, func(t *testing.T) {
@@ -315,6 +322,7 @@ func TestTruncated(t *testing.T) {
 func TestCorrupt(t *testing.T) {
 	for _, file := range []string{
 		"solid.7z", "tree.ppmd.7z", "tree.lzma.zip", "tree.tar.gz", "tree.tar.xz", "tree.tar.lz", "tree.cab", "rar5-crc.rar", "rar3-solid.rar", "joliet.iso",
+		"tree.deflate64.zip", "tree.ppmd.zip", "tree.tar.lz4", "filters.xz", "rar15-solid.rar",
 	} {
 		t.Run(file, func(t *testing.T) {
 			data := fixture(t, file)
@@ -677,7 +685,8 @@ func TestEPUB(t *testing.T) {
 // TestCompressedFileFormats: a stream that holds no tar is one file, in every
 // compression.
 func TestCompressedFileFormats(t *testing.T) {
-	for name, format := range map[string]Format{"long.txt.gz": Gzip, "long.txt.bz2": Bzip2, "long.txt.xz": XZ, "long.txt.zst": Zstd, "long.txt.lz": Lzip} {
+	for name, format := range map[string]Format{"long.txt.gz": Gzip, "long.txt.bz2": Bzip2, "long.txt.xz": XZ, "long.txt.zst": Zstd, "long.txt.lz": Lzip,
+		"long.txt.lzma": LZMA, "long.txt.lz4": LZ4, "long.txt.Z": Compress} {
 		data, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -852,14 +861,6 @@ func TestVisitorErrorEndsWalk(t *testing.T) {
 	}
 }
 
-func TestUDFIsReported(t *testing.T) {
-	gs, rep := walkAll(t, open(t, fixture(t, "udf.iso"), nil))
-	wantOutcomes(t, rep, map[Outcome]int{Unsupported: 1})
-	if bodies(gs)["/hello.txt"] != helloText {
-		t.Error("the ISO 9660 side was not read")
-	}
-}
-
 // TestISOHidesNothing: a file only the primary tree lists shows up beside the
 // Joliet tree.
 func TestISOHidesNothing(t *testing.T) {
@@ -891,9 +892,9 @@ func TestRockRidge(t *testing.T) {
 	t.Error("no symlink")
 }
 
-// TestCABLZX decodes an LZX folder of one uncompressed LZX block, built by
-// hand: the framing is ours, the entropy decoder upstream's.
-func TestCABLZX(t *testing.T) {
+// TestCABStoredLZX decodes an LZX folder of one uncompressed block, built by
+// hand.
+func TestCABStoredLZX(t *testing.T) {
 	body := []byte("lzx says hello!!")
 	// one bit "no E8 translation", three bits block type 3, 24 bits size,
 	// zeros to the 16-bit boundary; three repeat offsets; the bytes
@@ -905,14 +906,15 @@ func TestCABLZX(t *testing.T) {
 		block = binary.LittleEndian.AppendUint32(block, 1)
 	}
 	block = append(block, body...)
-	cab := cabOf(0x0f03, block, len(body), "x.txt")
-	gs, rep := walkAll(t, open(t, cab, nil))
+	gs, rep := walkAll(t, open(t, cabOf(0x0f03, block, len(body), "x.txt"), nil))
 	wantClean(t, rep)
 	if len(gs) != 1 || gs[0].body != string(body) {
 		t.Errorf("%+v", gs)
 	}
-	_, rep = walkAll(t, open(t, cabOf(0x1202, block, len(body), "q.txt"), nil))
-	wantOutcomes(t, rep, map[Outcome]int{Unsupported: 1}) // Quantum
+	for _, method := range []uint16{0x0e03, 0x0902, 0x0004} { // a window no format has, and no such method
+		_, rep = walkAll(t, open(t, cabOf(method, block, len(body), "q.txt"), nil))
+		wantOutcomes(t, rep, map[Outcome]int{Corrupt: 1})
+	}
 }
 
 // cabOf writes a cabinet of one folder, one block and one file.
