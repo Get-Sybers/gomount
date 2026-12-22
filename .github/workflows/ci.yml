@@ -132,3 +132,22 @@ jobs:
             echo "::error::a required job failed, was cancelled or was skipped"
             exit 1
           fi
+
+  release:
+    name: release
+    # after a merge, and only once every check has passed on it; does nothing
+    # while the version at the top of CHANGELOG.md has its tag
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: all_green
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag and release a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh

@@ -48,6 +48,8 @@ All notable changes are documented here, following
   another archive. A ZIP cut short has lost its directory, so it is `truncated` and lists no members.
   `identify` and `stream --jsonl` read headers and the head of each member, so damage deeper in shows
   when `stream` reads the bytes. Self-extracting executables and `.7z.001` sets are not recognised.
+- CI releases a new version by itself: once every check has passed on `main`, a version at the top of
+  this file that has no tag yet gets its tag and its GitHub release (`scripts/release.sh`).
 
 ### Changed
 - An archive that is no UAC collection is a volume, where `stream` and the read verbs refused it with

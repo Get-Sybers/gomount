@@ -322,6 +322,9 @@ go install github.com/Get-Sybers/gomount@latest   # -> $(go env GOPATH)/bin/gomo
 gomount stream --filter '*.pf' ./evidence/disk.E01 | gowindowlicker goprefetch --tar
 ```
 
+Merging a pull request that adds a version section to `CHANGELOG.md` tags and
+releases that version, once CI has passed on `main`.
+
 `go test ./...` covers the decoders and userspace verbs; `test/mount-test.sh`
 and `test/userspace-test.sh` exercise the mount and userspace verbs end-to-end
 on a host that provides `/dev/fuse` and `mkntfs`.
