@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // Type is what a member is.
@@ -323,9 +325,9 @@ func (w *walker) member(e *entry, f Format, prefix string, nesting []string, cha
 			it.fail(err)
 			break
 		}
-		it.src = bufio.NewReaderSize(&guardedReader{r: r, it: it}, sniffLen)
-		head, _ := it.src.(*bufio.Reader).Peek(sniffLen)
-		it.Nested = Sniff(head)
+		it.src = bufio.NewReaderSize(&guardedReader{r: r, it: it}, fileformat.SniffLen)
+		head, _ := it.src.(*bufio.Reader).Peek(fileformat.SniffLen)
+		it.Nested = sniff(head)
 	}
 	if it.Nested == "" {
 		err := w.call(it)
@@ -365,7 +367,7 @@ func (w *walker) member(e *entry, f Format, prefix string, nesting []string, cha
 		return nil
 	}
 	inner := it.Nested
-	if t, compressed := tarOf[inner]; compressed && holdsTar(inner, in.ra, in.size) {
+	if t := inner.Tarred(); t != "" && holdsTar(inner, in.ra, in.size) {
 		inner = t
 	}
 	w.rep.Nested = append(w.rep.Nested, NestedArchive{Path: e.Path, Format: inner})

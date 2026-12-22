@@ -310,29 +310,6 @@ func isLZ4(magic uint32) bool {
 
 // ---- LZMA alone ---------------------------------------------------------------
 
-// isLZMA recognises the header of a .lzma file. It has no magic: the
-// properties, a dictionary size of a form the encoders write, a plausible
-// unpacked size or none, and the zero byte every range coder starts with have
-// to come together.
-func isLZMA(head []byte) bool {
-	if len(head) < 18 || head[0] >= 9*5*5 || head[13] != 0 {
-		return false
-	}
-	if lc, lp := head[0]%9, head[0]/9%5; lc+lp > 4 {
-		return false
-	}
-	dict := binary.LittleEndian.Uint32(head[1:])
-	size := binary.LittleEndian.Uint64(head[5:])
-	top := dict
-	for top&(top-1) != 0 {
-		top &= top - 1
-	}
-	if dict < 4<<10 || dict != top && dict != top|top>>1 && dict != 1<<32-1 {
-		return false
-	}
-	return size == 1<<64-1 || size > 0 && size < 1<<38
-}
-
 // openLZMAFile reads a .lzma file. lzma holds nothing back past its end, so
 // anything there is data no lzma tool would show.
 func openLZMAFile(r io.Reader) (io.Reader, error) {

@@ -87,7 +87,7 @@ func (r *rar15) scan(src source, first string, set bool) error {
 			}
 			continue
 		}
-		if len(r.parts) > 4096 || Sniff(readHead(p, p.size)) != RAR {
+		if len(r.parts) > 4096 || Detect(p, p.size) != RAR {
 			return nil
 		}
 		r.volume(p.source())

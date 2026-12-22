@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Get-Sybers/gomount/fsx"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // The tree every generated fixture holds (testdata/gen.sh).
@@ -995,12 +996,12 @@ func TestSniff(t *testing.T) {
 	}{
 		{"a tar from before ustar", v7, Tar},
 		{"an empty zip", append([]byte("PK\x05\x06"), make([]byte, 18)...), Zip},
-		{"zeros", make([]byte, sniffLen), ""},
+		{"zeros", make([]byte, fileformat.SniffLen), ""},
 		{"text", []byte("BZh is how bzip2 files start"), ""},
 		{"an MBR", append(make([]byte, 510), 0x55, 0xaa), ""},
 		{"nothing", nil, ""},
 	} {
-		if got := Sniff(tc.head); got != tc.want {
+		if got := sniff(tc.head); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}

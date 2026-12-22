@@ -6,6 +6,11 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+### Changed
+- Archive formats are told apart by gopinfo's `fileformat`, where the detection that was here now
+  lives, and outcomes are its signal words. Nothing changes in what is recognised or in any output.
+- Dependency: `github.com/Get-Sybers/gopinfo` v0.3.0 to the commit that becomes v0.5.0.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

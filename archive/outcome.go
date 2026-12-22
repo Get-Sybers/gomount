@@ -10,19 +10,21 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/nwaples/rardecode/v2"
 	"github.com/ulikunitz/xz/lzma"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
-// Outcome says why something in an archive could not be read. The empty
-// Outcome is a clean read.
-type Outcome string
+// Outcome says why something in an archive could not be read, in the words of
+// gopinfo's signals. The empty Outcome is a clean read.
+type Outcome = fileformat.Kind
 
 // The outcomes a consumer tells apart.
 const (
-	Encrypted   Outcome = "encrypted"   // a password is needed
-	Truncated   Outcome = "truncated"   // the archive ends early, or lacks a part of its set
-	Corrupt     Outcome = "corrupt"     // its structure or a checksum does not hold
-	Unsupported Outcome = "unsupported" // a method gomount does not read, or a part of a set inside another archive
-	Limit       Outcome = "limit"       // Limits, or the decoder memory bound, stopped the read
+	Encrypted   = fileformat.Encrypted   // a password is needed
+	Truncated   = fileformat.Truncated   // the archive ends early, or lacks a part of its set
+	Corrupt     = fileformat.Corrupt     // its structure or a checksum does not hold
+	Unsupported = fileformat.Unsupported // a method gomount does not read, or a part of a set inside another archive
+	Limit       = fileformat.Limit       // Limits, or the decoder memory bound, stopped the read
 )
 
 // Problem is one thing a walk could not read.

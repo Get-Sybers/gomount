@@ -61,7 +61,7 @@ func holdsTar(f Format, ra io.ReaderAt, size int64) (is bool) {
 	}
 	var head [512]byte
 	n, _ := io.ReadFull(d, head[:])
-	return isTarHeader(head[:n])
+	return sniff(head[:n]) == Tar
 }
 
 // readCompressed reads a compressed tar, or the one file of any other
@@ -72,7 +72,7 @@ func readCompressed(f Format, src source, b *budget, yield func(*entry) error) e
 		return err
 	}
 	d = b.meter(d)
-	if _, isTar := plainOf(f); isTar {
+	if f != f.Compression() { // a compressed tar
 		if err := tarMembers(tar.NewReader(d), yield, func(e *entry, tr io.Reader, _ bool) {
 			e.open = func() (io.Reader, error) { return tr, nil }
 		}); err != nil {
@@ -88,16 +88,6 @@ func readCompressed(f Format, src source, b *budget, yield func(*entry) error) e
 	}
 	return yield(&entry{name: name, Member: Member{Type: File, Size: -1, Mtime: info.mtime},
 		open: func() (io.Reader, error) { return d, nil }})
-}
-
-// plainOf is the compression of a compressed tar.
-func plainOf(f Format) (Format, bool) {
-	for c, t := range tarOf {
-		if t == f {
-			return c, true
-		}
-	}
-	return "", false
 }
 
 // contentName names the file inside a compressed one the way the tools do: by
