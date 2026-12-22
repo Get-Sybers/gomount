@@ -112,6 +112,11 @@ that is missing is named, and everything it cuts off is `truncated`. The parts
 of a set that lies inside another archive are not put together: they are
 `unsupported`.
 
+ncompress (up to 5.0 at least) loses a bit of some codes when it writes with
+`-b 9`, and then cannot read its own file. gomount works out the original where
+only one fits. Where several do, which is common past a few KiB, it gives the
+bytes that are certain and reports `corrupt`.
+
 ```sh
 gomount stream sample.rar | goyara --rules rules/     # every member's bytes, nothing unpacked to disk
 gomount stream --jsonl sample.rar                     # every member's name, size and type, no bytes

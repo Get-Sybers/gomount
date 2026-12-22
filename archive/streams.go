@@ -32,10 +32,16 @@ type lzwReader struct {
 	stack   [1 << 16]byte
 	n       int // bytes waiting on the stack
 	err     error
+
+	nine     *nineBits // for a header that says 9, until it proves to mean 10
+	overlaps bool      // it proved to mean 9
+	sure     []int     // codes read and settled, with nine
+	then     error     // what comes after them
+	restart  int       // or the first code of the next table; -1 for none
 }
 
 func openCompress(r io.Reader) (io.Reader, error) {
-	br := bufio.NewReader(r)
+	br := bufio.NewReaderSize(r, nineWindow)
 	var h [3]byte
 	if _, err := io.ReadFull(br, h[:]); err != nil {
 		return nil, unexpected(err)
@@ -45,7 +51,10 @@ func openCompress(r io.Reader) (io.Reader, error) {
 		return nil, failf(Corrupt, "compress: bad header")
 	}
 	if z.maxBits == 9 {
-		z.maxBits = 10 // the readers all take nine to mean ten
+		z.maxBits = 10 // what compress 4.0 did, and the readers all take it to mean
+		if z.reset {
+			z.nine, z.restart = &nineBits{}, -1
+		}
 	}
 	z.next = z.start()
 	return z, nil
@@ -119,6 +128,26 @@ func (z *lzwReader) width(bits uint) error {
 }
 
 func (z *lzwReader) step() error {
+	if z.nine != nil && z.last >= 0 && z.next >= nineFull {
+		if z.next == nineFull {
+			z.nine.fill(z.last)
+		}
+		if !z.overlaps {
+			input, end := z.r.Peek(nineWindow)
+			nine, err := z.nine.tells(input, end != nil)
+			if err != nil {
+				if end != nil && !isEOF(end) {
+					return end
+				}
+				return err
+			}
+			z.overlaps = nine
+		}
+		if z.overlaps {
+			return z.overlapped()
+		}
+		z.nine = nil
+	}
 	if z.next == 1<<z.bits && z.bits < z.maxBits && z.last >= 0 {
 		if err := z.width(z.bits + 1); err != nil {
 			return err
@@ -129,20 +158,33 @@ func (z *lzwReader) step() error {
 		return err
 	}
 	if z.reset && c == 256 {
+		if z.overlaps {
+			return errNineDamage
+		}
+		z.nine = nil // ncompress resets only a full table
 		z.last, z.next = -1, z.start()
 		return z.width(9)
 	}
+	return z.take(c, 1<<z.maxBits)
+}
+
+// take puts out the string of a code, and makes the entry it completes while
+// there are fewer than full.
+func (z *lzwReader) take(c, full int) error {
 	if z.last < 0 {
 		if c > 255 {
 			return failf(Corrupt, "compress: the table starts with code %d", c)
 		}
 		z.last, z.first = c, byte(c)
 		z.stack[0], z.n = byte(c), 1
+		if z.nine != nil {
+			z.nine.begin()
+		}
 		return nil
 	}
 	at := c
 	if c >= z.next {
-		if c > z.next || z.next == 1<<z.maxBits {
+		if c > z.next || z.next == full {
 			return failf(Corrupt, "compress: code %d of %d", c, z.next)
 		}
 		z.stack[0], z.n = z.first, 1 // the entry this very code makes
@@ -156,11 +198,75 @@ func (z *lzwReader) step() error {
 	z.first = byte(at)
 	z.stack[z.n] = z.first
 	z.n++
-	if z.next < 1<<z.maxBits {
+	if z.next < full {
 		z.prefix[z.next], z.suffix[z.next] = uint16(z.last), z.first
+		if z.nine != nil && z.next < nineFull {
+			z.nine.grow(z.next, z.last, c, z.first)
+		}
 		z.next++
 	}
 	z.last = c
+	return nil
+}
+
+// overlapped puts out the next code of a full table that ncompress -b 9 wrote,
+// reading on until the readings of the fields agree on one.
+func (z *lzwReader) overlapped() error {
+	n := z.nine
+	if n.table.twice {
+		return errNineDamage
+	}
+	for len(z.sure) == 0 && z.then == nil && z.restart < 0 {
+		var agreed bool
+		z.then = z.field()
+		if z.then == nil && z.restart < 0 && len(n.live) > 1 {
+			continue
+		}
+		if z.sure, agreed = n.settled(z.sure); !agreed && (z.then == nil || isEOF(z.then)) {
+			z.then = errNineBits
+		}
+	}
+	if len(z.sure) > 0 {
+		c := z.sure[0]
+		z.sure = z.sure[1:]
+		return z.take(c, nineFull+1)
+	}
+	if z.then != nil {
+		return z.then
+	}
+	c := z.restart
+	z.last, z.next, z.restart = -1, z.start(), -1
+	return z.take(c, nineFull+1)
+}
+
+// field gives nine the next field, and with a reset what belongs to it.
+func (z *lzwReader) field() error {
+	c, err := z.code()
+	if err != nil {
+		if isEOF(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+			if err = z.nine.finish(z.acc, z.have); err == nil {
+				err = io.EOF
+			}
+		}
+		return err
+	}
+	if err := z.nine.feed(c); err != nil || !z.nine.resets {
+		return err
+	}
+	for z.inGroup != 0 {
+		if c, err := z.code(); err != nil {
+			return unexpected(err)
+		} else if c != 0 {
+			return errNineDamage
+		}
+	}
+	if c, err = z.code(); err != nil {
+		return unexpected(err)
+	}
+	if err := z.nine.restart(c); err != nil {
+		return err
+	}
+	z.restart = c
 	return nil
 }
 

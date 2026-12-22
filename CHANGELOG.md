@@ -39,6 +39,9 @@ All notable changes are documented here, following
   it, its `nesting` path, and `stored_name` where the recorded name would have left the tree.
 - `identify` has an `archive` block: format, member and file counts, declared bytes, nested archives,
   outcomes and the first problems.
+- **Files of ncompress `-b 9`**, which ncompress itself cannot read back, read where the original can
+  be worked out. The program loses a bit on the way, and two different files can compress to the same
+  bytes; then the certain bytes come out and the outcome is `corrupt`.
 - **Not read, and said so** (`unsupported`): ZIP members packed by PKZIP 1's methods (shrink, reduce,
   implode) or those for media files, the RISC-V filter of xz and 7z, and a set of volumes inside
   another archive. A ZIP cut short has lost its directory, so it is `truncated` and lists no members.
