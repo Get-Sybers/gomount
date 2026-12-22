@@ -87,6 +87,73 @@ outside the mount point. An interrupted collection indexes as far as it
 goes, and `identify` says so (`collection.truncated`). The package is
 [`uac`](uac).
 
+### Archives
+
+An **ordinary archive** reads as a volume as well, detected by content like
+everything else (the package is [`archive`](archive)):
+
+| Format | Read | Not read (`unsupported`) |
+|---|---|---|
+| ZIP: EPUB, CBZ, OOXML, ODF, JAR, … | stored, deflate, bzip2, LZMA, zstd, xz | Deflate64, PPMd |
+| RAR 1.5–4.x and RAR5, CBR | RAR 2.0 to 7, solid too; what RAR 1.5 stored | members packed by RAR 1.5 itself; volume sets |
+| 7z | LZMA, LZMA2, PPMd, bzip2, deflate, zstd, brotli, LZ4, the executable filters; solid too | volume sets (`.7z.001`) |
+| tar | bare, gzip, bzip2, xz, zstd, lzip | |
+| a single file in gzip, bzip2, xz, zstd or lzip | one member, named by the gzip header or after the archive | |
+| ISO 9660 | Joliet, Rock Ridge | UDF (reported when it sits beside ISO 9660) |
+| CAB | stored, MSZIP, LZX | Quantum; volume sets |
+
+Self-extracting executables are not opened.
+
+```sh
+gomount stream sample.rar | goyara --rules rules/     # every member's bytes, nothing unpacked to disk
+gomount stream --jsonl sample.rar                     # every member's name, size and type, no bytes
+```
+
+An archive inside an archive is opened in turn. The nested archive is itself a
+member, and its own members follow it at `<its path>!/<member>`:
+`/in/books.rar!/a.epub!/mimetype`. It is held still packed while they are read:
+in memory up to 32 MiB, in an unlinked spool under `TMPDIR` beyond that.
+
+What cannot be read is reported, never dropped. Every problem carries one of
+five outcomes:
+
+| Outcome | Meaning |
+|---|---|
+| `encrypted` | the member, or the archive's own directory, needs a password |
+| `truncated` | the archive ends early (a ZIP cut short has lost its directory, so none of its members list) |
+| `corrupt` | its structure or a checksum does not hold |
+| `unsupported` | a method or volume set gomount does not read |
+| `limit` | a limit below stopped the walk, or a decoder asked for more than 256 MiB of window |
+
+- `stream` prints each problem on stderr and counts them by outcome in its
+  closing summary line (`{"files":…,"bytes":…,"errors":…,"format":"rar",
+  "members":…,"outcomes":{"encrypted":2}}`), and exits 2 when there is any. A
+  damaged member's bytes up to the damage are in the tar; an encrypted one has
+  no entry.
+- `stream --jsonl` has a row for every member of every type: `path`, `size`,
+  `mtime`, `type` (absent on a regular file; `dir`, `symlink`, `hardlink`,
+  `special`), `link_target`, the `format` of the archive holding it, `nesting`
+  (the paths of the nested archives around it), and `outcome` and `detail` when
+  its bytes do not read. A recorded name that would leave the tree (`../x`,
+  `/x`) is folded into it and kept in `stored_name`. An archive that could not
+  be read to its end adds a row of `type` `archive`.
+- `identify` has an `archive` block: `format`, `members`, `files`, `bytes`,
+  `nested`, `outcomes` and the first `problems`.
+
+`identify` and `stream --jsonl` read headers and the head of each member, so
+damage deeper in a member shows only when `stream` reads its bytes.
+
+Three limits bound what one archive can cost, on `stream` and `identify`:
+`--max-members` (500,000, nested ones included), `--max-unpacked` (32 GiB of
+bytes unpacked) and `--max-depth` (5 archives inside each other). What was read
+before a limit is still delivered.
+
+An ISO 9660 image that also carries recognised partitions (a hybrid image)
+lists them as further volumes. A file more than 16 MiB longer than the ISO
+9660 image it starts with, and with recognised partitions, is read as the disk
+it is. RAR 1.5–4.x and CAB record local times without a zone; they are reported
+as if UTC.
+
 ```
 gomount ls     <image> [path]      list a directory (default: the volume root)
 gomount cat    <image> <path>      write a file's bytes to stdout
@@ -95,7 +162,7 @@ gomount tree   <image> [path]      list a subtree
 gomount browse <image>             navigate the volume interactively
 gomount identify [--hash] <image>  print the resolved volume stack as JSON
 gomount timeline <image>           one JSONL row per (file, timestamp kind)
-gomount stream [--jsonl] [--all] <image>   walk the whole filesystem for tools
+gomount stream [--jsonl] [--all] <image>   walk the whole filesystem, or archive, for tools
 gomount materialise --out DIR [--set NAME]... [--select GLOB]... [--siblings] [--manifest] [--hash] <image>
 ```
 
@@ -216,7 +283,7 @@ the `mount` verb additionally needs `--device /dev/fuse`.
 
 ## Output
 
-- `stream`: a tar archive on stdout, one regular-file entry per volume file (entry name = the file's volume path), or one JSON object per file with `--jsonl`.
+- `stream`: a tar archive on stdout, one regular-file entry per volume file (entry name = the file's volume path), or one JSON object per file with `--jsonl` (per member, whatever its type, for an [archive](#archives)); one JSON summary line on stderr.
 - `materialise`: `<out>/<volume-path>` at mode `0400` per pulled file, `residue/<kind>/<id>/<volume-path>` with `--residue`, plus `<out>/materialise.jsonl` with `--manifest`; ONE JSON summary line on stdout (`tool, subtool, version, status, inputs, processed, skipped, failed, records, outputs, exit, started, duration_s`, the batch contract every DX_DFIR lane gates on).
 - `mount`: a read-only NTFS mount at `--mount-point` held in the foreground until `umount`.
 - `ls`/`cat`/`stat`/`tree`/`browse`: the listing or bytes on stdout.
@@ -227,7 +294,7 @@ the `mount` verb additionally needs `--device /dev/fuse`.
 |---|---|
 | 0 | success |
 | 1 | read/stream verbs: usage or fatal error (unknown verb, missing image, unreadable volume, mount failure); `materialise`: nothing pulled (no artefact of the sets on the volume) |
-| 2 | `materialise`: config error (usage, unknown `--set`, bad `--select`, unwritable `--out`) |
+| 2 | `stream`: finished, but some of it could not be read (stderr says what, the summary's `errors` and `outcomes` how much); `materialise`: config error (usage, unknown `--set`, bad `--select`, unwritable `--out`) |
 | 3 | `materialise`: partial — the image could not be opened, or some files failed to copy (see stderr and the summary's `failures`) |
 
 ## Run
@@ -277,5 +344,5 @@ checkout.
 ## Licence
 
 gomount is released under the [MIT licence](LICENSE). The code and fixtures it carries from VMkatz
-(MIT), Apple's lzfse (BSD-3) and Homebrew's test fixtures (BSD-2) keep their own licences, reproduced
-in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+(MIT), Apple's lzfse (BSD-3), Homebrew's test fixtures (BSD-2) and the rarfile project's (ISC) keep
+their own licences, reproduced in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

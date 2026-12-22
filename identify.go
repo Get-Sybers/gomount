@@ -15,6 +15,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/Get-Sybers/gomount/archive"
 	"github.com/Get-Sybers/gomount/fsx"
 	"github.com/Get-Sybers/gomount/image"
 	"github.com/Get-Sybers/gomount/lvm"
@@ -26,6 +27,7 @@ import (
 type identifyDoc struct {
 	Image      identifyImage       `json:"image"`
 	Collection *identifyCollection `json:"collection,omitempty"` // the image is a UAC collection
+	Archive    *identifyArchive    `json:"archive,omitempty"`    // the image is an ordinary archive
 	Partitions []identifyPart      `json:"partitions"`
 	LVM        *identifyLVM        `json:"lvm,omitempty"`
 	Volumes    []identifyVolume    `json:"volumes"`
@@ -34,7 +36,7 @@ type identifyDoc struct {
 
 type identifyImage struct {
 	Path   string `json:"path"`
-	Format string `json:"format"` // "e01" | "dmg" | "sparseimage" | "sparsebundle" | "vmdk" | "vhdx" | "vhd" | "qcow2" | "vdi" | "zip" | "gzip" | "tar" | "raw"
+	Format string `json:"format"` // "e01" | "dmg" | "sparseimage" | "sparsebundle" | "vmdk" | "vhdx" | "vhd" | "qcow2" | "vdi" | an archive container (image.Format) | "raw"
 	Size   int64  `json:"size"`
 	// Evidence-asset identity (the manifest's image-level keys):
 	// disk_serial = drive serial (EWF sn) / virtual-disk container uuid;
@@ -63,6 +65,33 @@ type identifyCollection struct {
 	RootMembers int    `json:"root_members"` // members under [root]/
 	MetaMembers int    `json:"meta_members"` // the collector's own files
 	Truncated   string `json:"truncated,omitempty"`
+}
+
+// identifyArchive describes an ordinary archive: what one listing walk of it
+// found, nested archives included. Outcomes counts what could not be read, by
+// kind, and is absent when nothing was; the members themselves are `stream
+// --jsonl`.
+type identifyArchive struct {
+	Format   string                  `json:"format"` // zip | rar | rar5 | 7z | tar | tar.gz | … | iso9660 | cab
+	Members  int                     `json:"members"`
+	Files    int                     `json:"files"`
+	Bytes    int64                   `json:"bytes"` // the files' declared sizes
+	Nested   []identifyNested        `json:"nested,omitempty"`
+	Outcomes map[archive.Outcome]int `json:"outcomes,omitempty"` // encrypted | truncated | corrupt | unsupported | limit
+	Problems []identifyProblem       `json:"problems,omitempty"` // the first of them
+}
+
+type identifyNested struct {
+	Path    string `json:"path"`
+	Format  string `json:"format"`
+	Members int    `json:"members"`
+}
+
+type identifyProblem struct {
+	Path    string `json:"path"` // "/" is the archive itself
+	Format  string `json:"format"`
+	Outcome string `json:"outcome"`
+	Detail  string `json:"detail"`
 }
 
 type identifyPart struct {
@@ -112,13 +141,18 @@ type identifyVolume struct {
 func runIdentify(argv []string) int {
 	fs := flag.NewFlagSet("identify", flag.ExitOnError)
 	withHash := fs.Bool("hash", false, "stream sha256 over the container bytes as delivered and report it as image.sha256")
+	limits := limitFlags(fs)
 	fs.Usage = usage
 	_ = fs.Parse(argv)
 	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "gomount identify: usage: identify [--hash] <image>")
+		fmt.Fprintln(os.Stderr, "gomount identify: usage: identify [--hash] [--max-members N] [--max-unpacked BYTES] [--max-depth N] <image>")
 		return 1
 	}
-	doc, err := identifyImageFile(fs.Arg(0), *withHash)
+	if err := checkLimits(limits); err != nil {
+		fmt.Fprintf(os.Stderr, "gomount identify: %v\n", err)
+		return 1
+	}
+	doc, err := identifyImageFile(fs.Arg(0), *withHash, limits)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gomount: %v\n", err)
 		return 1
@@ -133,25 +167,25 @@ func runIdentify(argv []string) int {
 	return 0
 }
 
-func identifyImageFile(path string, withHash bool) (*identifyDoc, error) {
-	ra, size, closeImage, err := image.OpenImage(path)
+func identifyImageFile(imgPath string, withHash bool, limits *archive.Limits) (*identifyDoc, error) {
+	ra, size, closeImage, err := image.OpenImage(imgPath)
 	if err != nil {
 		return nil, fmt.Errorf("open image: %w", err)
 	}
 	defer func() { _ = closeImage() }()
 
 	doc := &identifyDoc{
-		Image:     identifyImage{Path: path, Format: sniffFormat(path), Size: size, DiskSerial: image.DiskSerial(ra)},
+		Image:     identifyImage{Path: imgPath, Format: sniffFormat(imgPath), Size: size, DiskSerial: image.DiskSerial(ra)},
 		Snapshots: []any{},
 	}
 	if withHash {
-		if h, herr := image.HashContainer(path); herr != nil {
+		if h, herr := image.HashContainer(imgPath); herr != nil {
 			fmt.Fprintf(os.Stderr, "gomount identify: --hash: %v\n", herr)
 		} else {
 			doc.Image.SHA256 = h
 		}
 	}
-	vols, vgs, err := resolveVolumes(ra, size)
+	vols, vgs, err := resolveVolumes(ra, size, archive.Options{Name: path.Base(imgPath), Limits: limits})
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +195,11 @@ func identifyImageFile(path string, withHash bool) (*identifyDoc, error) {
 	defer closeCollections(vols)
 	if len(vols) > 0 && vols[0].collection != nil {
 		doc.Collection = describeCollection(vols[0].collection)
+	}
+	if len(vols) > 0 && vols[0].archive != nil {
+		if doc.Archive, err = describeArchive(vols[0].archive); err != nil {
+			return nil, err
+		}
 	}
 	for _, v := range vols {
 		if strings.HasPrefix(v.Source, "p") && !strings.Contains(v.Source, "/") {
@@ -175,7 +214,7 @@ func identifyImageFile(path string, withHash bool) (*identifyDoc, error) {
 			PartGUID: v.PartGUID,
 			Note:     v.Note,
 		}
-		if v.FSType != "" && v.FSType != "lvm2-pv" && v.FSType != "ntfs" && v.FSType != "apfs-container" && v.ra != nil {
+		if v.FSType != "" && v.FSType != "lvm2-pv" && v.FSType != "ntfs" && v.FSType != "apfs-container" && v.archive == nil && v.ra != nil {
 			if _, raw, release, ferr := openRef(v); ferr == nil && raw != nil {
 				info := raw.Info()
 				iv.UUID, iv.Label = info.UUID, info.Label
@@ -186,7 +225,7 @@ func identifyImageFile(path string, withHash bool) (*identifyDoc, error) {
 				}
 			}
 		}
-		if v.FSType == "apfs-container" || v.FSType == "apfs" || v.collection != nil {
+		if v.FSType == "apfs-container" || v.FSType == "apfs" || v.collection != nil || v.archive != nil {
 			iv.Note = v.TypeName
 		}
 		if v.FSType == "ntfs" {
@@ -234,6 +273,22 @@ func describeSegments(lv lvm.LV) []string {
 		out = append(out, fmt.Sprintf("striped%dx%d(%s)", len(s.Stripes), s.StripeSize, strings.Join(pvs, ",")))
 	}
 	return out
+}
+
+// describeArchive renders an archive's listing walk.
+func describeArchive(a *archive.Archive) (*identifyArchive, error) {
+	rep, err := a.Index()
+	if err != nil {
+		return nil, err
+	}
+	d := &identifyArchive{Format: string(rep.Format), Members: rep.Members, Files: rep.Files, Bytes: rep.Bytes, Outcomes: rep.Outcomes}
+	for _, n := range rep.Nested {
+		d.Nested = append(d.Nested, identifyNested{Path: n.Path, Format: string(n.Format), Members: n.Members})
+	}
+	for _, p := range rep.Problems {
+		d.Problems = append(d.Problems, identifyProblem{Path: p.Path, Format: string(p.Format), Outcome: string(p.Outcome), Detail: p.Detail})
+	}
+	return d, nil
 }
 
 // describeCollection renders a UAC collection's uac.log facts.

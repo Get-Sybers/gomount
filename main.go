@@ -100,10 +100,11 @@ USERSPACE backend — pure in-process go-ntfs parsing, no mount, no FUSE, no pri
   gomount stat   [--volume N] <image> <path>
   gomount tree   [--volume N] [--depth D] <image> [path]
   gomount browse [--volume N] <image>
-  gomount stream [--volume N] [--filter GLOB] [--jsonl] [--all] <image>
+  gomount stream [--volume N] [--filter GLOB] [--jsonl] [--all] \
+                 [--max-members N] [--max-unpacked BYTES] [--max-depth N] <image>
   gomount materialise [--volume N] --out DIR [--set NAME]... [--select GLOB]... \
                  [--siblings=true] [--manifest] [--hash] <image>
-  gomount identify [--hash] <image>
+  gomount identify [--hash] [--max-members N] [--max-unpacked BYTES] [--max-depth N] <image>
   gomount timeline [--volume N | --lv vg/lv] [--residue] [--hash] <image>
 
   The userspace verbs read NTFS, the Linux filesystems (ext2/3/4, XFS,
@@ -125,9 +126,14 @@ USERSPACE backend — pure in-process go-ntfs parsing, no mount, no FUSE, no pri
                 .sparseimage, or a .sparsebundle directory — or a UAC collection
                 (Unix-like Artifacts Collector: the tar.gz, tar or zip it writes),
                 whose [root]/ tree is volume 1, the host's files, and whose own
-                output (uac.log, bodyfile/, live_response/, …) is volume 2
+                output (uac.log, bodyfile/, live_response/, …) is volume 2 — or
+                any other archive: ZIP (EPUB, CBZ, OOXML, JAR, …), RAR, 7z, tar
+                bare or compressed, a single gzip/bzip2/xz/zstd/lzip file, ISO
+                9660, CAB. It is one volume; an archive inside it is opened in
+                turn, its members at <its path>!/<member>, and nothing is
+                unpacked to disk
   --volume N    1-based volume in the resolved stack; 0 = auto (a UAC collection's
-                [root], else largest NTFS, else a Mac's APFS Data volume, else the
+                [root] or an archive, else largest NTFS, else a Mac's APFS Data volume, else the
                 HFS+ volume holding SystemVersion.plist, else the volume holding
                 /etc/os-release, else largest known)
   --lv vg/lv    address an LVM2 logical volume by name
@@ -141,6 +147,9 @@ USERSPACE backend — pure in-process go-ntfs parsing, no mount, no FUSE, no pri
                 the volume's uid/gid/mode and access/change times (PAX) — so the tar
                 extracts into a browsable root (the Linux and Mac filesystems; the
                 default is regular files only, mode 0400)
+  --max-members N, --max-unpacked BYTES, --max-depth N
+                stream/identify, an archive: stop at this many members, bytes
+                unpacked, archives inside archives (default 500000, 32 GiB, 5)
   --out DIR     materialise: output directory for the pulled artefacts (required)
   --set NAME    materialise: named artefact set to pull, repeatable (windows-core,
                 registry-core, amcache, shimcache, ntuser, usrclass, srum, sum,
@@ -155,7 +164,9 @@ USERSPACE backend — pure in-process go-ntfs parsing, no mount, no FUSE, no pri
   browse is an interactive REPL (ls, cd, cat, stat, get, pwd, help, quit); stream
   writes a tar of the filtered files to stdout for a downstream tool (e.g. goyara),
   a per-file {path,size,mtime,mftid} JSONL with --jsonl, and a {files,bytes,errors}
-  summary on stderr. materialise copies targeted artefacts (and their siblings)
+  summary on stderr; it exits 2 when something could not be read, and for an
+  archive the summary counts why (encrypted, truncated, corrupt, unsupported,
+  limit). materialise copies targeted artefacts (and their siblings)
   to <out>/<volume-path> at mode 0400 for the model-B go* tools' -d <dir>, and
   prints ONE JSON summary line on stdout (the batch contract: 0 ok, 1 nothing
   pulled, 2 config error, 3 partial). Every verb opens the image read-only and

@@ -19,12 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Get-Sybers/gomount/archive"
 	"github.com/Get-Sybers/gomount/image"
 	"github.com/Get-Sybers/gopinfo/tstamp"
 )
 
 func TestIdentifyLVMStack(t *testing.T) {
-	doc, err := identifyImageFile(fixturePath(t, "lvm"), false)
+	doc, err := identifyImageFile(fixturePath(t, "lvm"), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestIdentifyLVMStack(t *testing.T) {
 }
 
 func TestIdentifyOSGuess(t *testing.T) {
-	doc, err := identifyImageFile(fixturePath(t, "ext4"), false)
+	doc, err := identifyImageFile(fixturePath(t, "ext4"), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func timelineRows(t *testing.T, img string, residue, hash bool) []timelineRow {
 		t.Fatal(err)
 	}
 	defer closeImage()
-	vols, _, err := resolveVolumes(ra, size)
+	vols, _, err := resolveVolumes(ra, size, archive.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

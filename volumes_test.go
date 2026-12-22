@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Get-Sybers/gomount/archive"
 	"github.com/Get-Sybers/gomount/fsx/fsxtest"
 	"github.com/Get-Sybers/gomount/image"
 )
@@ -83,7 +84,7 @@ func TestResolveVolumesStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeImage()
-	vols, vgs, err := resolveVolumes(ra, size)
+	vols, vgs, err := resolveVolumes(ra, size, archive.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestResolveVolumesNotesFailedPVMetadata(t *testing.T) {
 		t.Fatalf("fixture read: %d, want %d", len(data), size)
 	}
 	data = bytes.ReplaceAll(data, []byte("vg0 {"), []byte("\"g0 {"))
-	vols, vgs, err := resolveVolumes(bytes.NewReader(data), int64(len(data)))
+	vols, vgs, err := resolveVolumes(bytes.NewReader(data), int64(len(data)), archive.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,6 +24,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Get-Sybers/gomount/archive"
 )
 
 // fileEntry is the CLI's view of one volume entry, decoupled from the
@@ -458,6 +460,7 @@ type streamRecord struct {
 	// (a regular file carries no type, so the default rows are unchanged)
 	Type       string `json:"type,omitempty"`
 	LinkTarget string `json:"link_target,omitempty"`
+	*archiveRecord
 }
 
 // streamSummary is the one-line stderr summary printed when a stream finishes.
@@ -465,6 +468,11 @@ type streamSummary struct {
 	Files  int   `json:"files"`
 	Bytes  int64 `json:"bytes"`
 	Errors int   `json:"errors"`
+	// an ordinary archive only: its format, the members walked, and Errors by
+	// kind — absent when everything read
+	Format   string                  `json:"format,omitempty"`
+	Members  int                     `json:"members,omitempty"`
+	Outcomes map[archive.Outcome]int `json:"outcomes,omitempty"`
 }
 
 func runStream(argv []string) int {
@@ -474,23 +482,33 @@ func runStream(argv []string) int {
 	filter := fs.String("filter", "", "glob over the base name, or over the path when it contains '/' (default: all files)")
 	jsonl := fs.Bool("jsonl", false, "emit one JSON object per file instead of a tar stream")
 	all := fs.Bool("all", false, "every entry — directories and symlinks too — carrying the POSIX identity (uid, gid, mode) and the access/change times, so the tar extracts into a browsable root tree; the default is regular files only, mode 0400")
+	limits := limitFlags(fs)
 	fs.Usage = usage
 	_ = fs.Parse(argv)
 	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "gomount stream: usage: stream [--volume N] [--filter GLOB] [--jsonl] [--all] <image>")
+		fmt.Fprintln(os.Stderr, "gomount stream: usage: stream [--volume N] [--filter GLOB] [--jsonl] [--all] [--max-members N] [--max-unpacked BYTES] [--max-depth N] <image>")
+		return 1
+	}
+	if err := checkLimits(limits); err != nil {
+		fmt.Fprintf(os.Stderr, "gomount stream: %v\n", err)
 		return 1
 	}
 	if _, err := path.Match(*filter, ""); err != nil {
 		fmt.Fprintf(os.Stderr, "gomount stream: invalid --filter pattern %q: %v\n", *filter, err)
 		return 1
 	}
-	fsys, closer, err := openVolumeFS(fs.Arg(0), *volume, *lvName)
+	fsys, closer, err := openVolumeFSLimited(fs.Arg(0), *volume, *lvName, limits)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gomount: %v\n", err)
 		return 1
 	}
 	defer func() { _ = closer() }()
-	sum, err := streamVolume(os.Stdout, os.Stderr, fsys, *filter, *jsonl, *all)
+	var sum streamSummary
+	if a := archiveOf(fsys); a != nil {
+		sum, err = streamArchive(os.Stdout, os.Stderr, a, *filter, *jsonl, *all)
+	} else {
+		sum, err = streamVolume(os.Stdout, os.Stderr, fsys, *filter, *jsonl, *all)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gomount: %v\n", err)
 		return 1
