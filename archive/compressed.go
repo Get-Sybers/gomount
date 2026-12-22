@@ -92,6 +92,9 @@ func readCompressed(f fileformat.Format, src source, b *budget, yield func(*entr
 		_, err := io.Copy(io.Discard, d)
 		return err
 	}
+	if z != nil && z.nine != nil {
+		d = &nineSingle{z: z, r: d}
+	}
 	name := info.name
 	if name == "" {
 		name = contentName(src.name)

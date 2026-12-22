@@ -118,7 +118,9 @@ only one fits. Where several do, which is common past a few KiB, it gives the
 bytes that are certain and reports `corrupt`. In a `.tar.Z` the headers prove
 more: each has a checksum and stands where the member before it ends. So the
 read goes on past a lost bit, the members no lost bit touches read as usual,
-and those one does are each `corrupt`.
+and those one does are each `corrupt`. A small file that can vouch for itself, a
+gzip or PNG by its checksums and an XML property list by being the one reading
+that decodes, is read whole when exactly one reading holds.
 
 ```sh
 gomount stream sample.rar | goyara --rules rules/     # every member's bytes, nothing unpacked to disk
