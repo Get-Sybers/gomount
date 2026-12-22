@@ -13,11 +13,16 @@ All notable changes are documented here, following
   userspace verb, detected by content and never by name. `gomount stream <archive>` hands every
   member's bytes to a scanner with nothing unpacked to disk. Read are:
   - ZIP outside UAC's layout, and what is built on it: EPUB, CBZ, OOXML, ODF, JAR (stored, deflate,
-    bzip2, LZMA, zstd, xz);
-  - RAR 1.5–4.x and RAR5, CBR and solid archives included;
+    Deflate64, bzip2, LZMA, PPMd, zstd, xz);
+  - RAR 1.5–4.x and RAR5, CBR and solid archives included, RAR 1.5's own compression too;
   - 7z, solid archives included;
-  - tar, bare or in gzip, bzip2, xz, zstd or lzip, and a single file in any of those five;
-  - ISO 9660 as a standalone file (Joliet, Rock Ridge), and CAB (stored, MSZIP, LZX).
+  - tar, bare or in gzip, bzip2, xz, zstd, lzip, LZMA (`.lzma`), LZ4 or compress (`.Z`), and a single
+    file in any of those eight; `.xz` with its branch and delta filters;
+  - ISO 9660 (Joliet, Rock Ridge) and UDF 1.02 to 2.60, alone or on one disc, as a standalone file;
+  - CAB (stored, MSZIP, LZX, Quantum).
+- **Sets of files** read whole from any of them: RAR volumes (`.part1.rar`, …, and `.rar`, `.r00`, …),
+  split ZIPs (`.z01`, …, `.zip`) and cabinet sets. `identify` lists the files taken in
+  (`archive.volumes`). A missing part is named, and what it cuts off is `truncated`.
 - **Nested archives** are opened in turn, their members at `<archive path>!/<member>`. A nested
   archive is held still packed while it is read: in memory up to 32 MiB, in an unlinked spool under
   `TMPDIR` beyond that.
@@ -34,9 +39,9 @@ All notable changes are documented here, following
   it, its `nesting` path, and `stored_name` where the recorded name would have left the tree.
 - `identify` has an `archive` block: format, member and file counts, declared bytes, nested archives,
   outcomes and the first problems.
-- **Not read, and said so:** members packed by RAR 1.5's own method (those it stored read), RAR and CAB
-  volume sets, CAB Quantum, ZIP Deflate64 and PPMd, and a UDF file system beside ISO 9660 are
-  `unsupported`. A ZIP cut short has lost its directory, so it is `truncated` and lists no members.
+- **Not read, and said so** (`unsupported`): ZIP members packed by PKZIP 1's methods (shrink, reduce,
+  implode) or those for media files, the RISC-V filter of xz and 7z, and a set of volumes inside
+  another archive. A ZIP cut short has lost its directory, so it is `truncated` and lists no members.
   `identify` and `stream --jsonl` read headers and the head of each member, so damage deeper in shows
   when `stream` reads the bytes. Self-extracting executables and `.7z.001` sets are not recognised.
 
@@ -44,10 +49,10 @@ All notable changes are documented here, following
 - An archive that is no UAC collection is a volume, where `stream` and the read verbs refused it with
   "no volumes found on image" and `identify` listed none. A UAC collection reads as before.
 - `identify` names more containers in `image.format`: `rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
-  `lzip` and `cab`.
+  `lzip`, `lzma`, `lz4`, `compress` and `cab`.
 - New dependencies, all pure Go, so the binary stays static with CGO off: `nwaples/rardecode/v2`,
   `bodgit/sevenzip`, `ulikunitz/xz`, `klauspost/compress`, `stangelandcl/ppmd` and
-  `NextronSystems/lzx`.
+  `pierrec/lz4/v4`. The RAR 1.5 decoder comes with a condition of UnRAR's (`THIRD_PARTY_NOTICES.md`).
 
 ## [0.4.1] - 2026-12-16
 

@@ -250,23 +250,19 @@ func (u *unpack15) flag() bool {
 
 func (u *unpack15) step() {
 	matches := u.matchWeight > u.literalWeight
-	switch {
-	case u.plain:
+	if u.plain {
 		u.literal()
-	case u.flag():
-		if matches {
-			u.longMatch()
-		} else {
-			u.literal()
-		}
-	case u.flag():
-		if matches {
-			u.literal()
-		} else {
-			u.longMatch()
-		}
-	default:
+		return
+	}
+	// one flag for what has been the likelier of the two, two for the other
+	likely := u.flag()
+	switch {
+	case !likely && !u.flag():
 		u.shortMatch()
+	case likely == matches:
+		u.longMatch()
+	default:
+		u.literal()
 	}
 }
 

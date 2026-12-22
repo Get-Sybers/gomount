@@ -58,7 +58,7 @@ func (f *branchReader) Read(p []byte) (int, error) {
 		if err != nil {
 			f.done = len(f.buf)
 			f.err = err
-			if err == io.ErrUnexpectedEOF && n < cap(f.buf)-had { //nolint:errorlint // ReadFull's own word for a short read
+			if err == io.ErrUnexpectedEOF && n < cap(f.buf)-had {
 				f.err = io.EOF
 			}
 		}

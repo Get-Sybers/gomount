@@ -113,3 +113,23 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## UnRAR
+
+The RAR 1.5 decoder in `archive/unpack15.go` is written after the method and tables of
+[UnRAR](https://www.rarlab.com/rar_add.htm) (Alexander Roshal), whose licence asks for this
+paragraph:
+
+UnRAR source code may be used in any software to handle RAR archives without limitations free of
+charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR
+compression algorithm, which is proprietary. Distribution of modified UnRAR source code in separate
+form or as a part of other software is permitted, provided that full text of this paragraph,
+starting from "UnRAR source code" words, is included in license, or in documentation if license is
+not available, and in source code comments of resulting package.
+
+## 7-Zip and the LZMA SDK
+
+The PPMd variant I decoder in `archive/ppmd8.go` is a port of `Ppmd8.c` and `Ppmd8Dec.c`, and the
+branch filters in `archive/branch.go` follow the LZMA SDK's, all by Igor Pavlov and in the public
+domain; the PPMd code is based on Dmitry Shkarin's PPMd var.I and Dmitry Subbotin's range coder,
+both in the public domain.

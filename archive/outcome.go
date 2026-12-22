@@ -19,9 +19,9 @@ type Outcome string
 // The outcomes a consumer tells apart.
 const (
 	Encrypted   Outcome = "encrypted"   // a password is needed
-	Truncated   Outcome = "truncated"   // the archive ends early
+	Truncated   Outcome = "truncated"   // the archive ends early, or lacks a part of its set
 	Corrupt     Outcome = "corrupt"     // its structure or a checksum does not hold
-	Unsupported Outcome = "unsupported" // a method, or a multi-volume set, gomount does not read
+	Unsupported Outcome = "unsupported" // a method gomount does not read, or a part of a set inside another archive
 	Limit       Outcome = "limit"       // Limits, or the decoder memory bound, stopped the read
 )
 

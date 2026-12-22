@@ -74,7 +74,7 @@ func isSplitZip(src source) bool {
 	if err != nil {
 		return false
 	}
-	defer last.Close() //nolint:errcheck // read-only
+	defer last.Close()
 	n, _ := strconv.Atoi(path.Ext(src.name)[2:])
 	e, ok := readZipEnd(last.source())
 	return ok && n > 0 && uint32(n) <= e.disk

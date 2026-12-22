@@ -94,15 +94,23 @@ everything else (the package is [`archive`](archive)):
 
 | Format | Read | Not read (`unsupported`) |
 |---|---|---|
-| ZIP: EPUB, CBZ, OOXML, ODF, JAR, … | stored, deflate, bzip2, LZMA, zstd, xz | Deflate64, PPMd |
-| RAR 1.5–4.x and RAR5, CBR | RAR 2.0 to 7, solid too; what RAR 1.5 stored | members packed by RAR 1.5 itself; volume sets |
-| 7z | LZMA, LZMA2, PPMd, bzip2, deflate, zstd, brotli, LZ4, the executable filters; solid too | volume sets (`.7z.001`) |
-| tar | bare, gzip, bzip2, xz, zstd, lzip | |
-| a single file in gzip, bzip2, xz, zstd or lzip | one member, named by the gzip header or after the archive | |
-| ISO 9660 | Joliet, Rock Ridge | UDF (reported when it sits beside ISO 9660) |
-| CAB | stored, MSZIP, LZX | Quantum; volume sets |
+| ZIP: EPUB, CBZ, OOXML, ODF, JAR, … | stored, deflate, Deflate64, bzip2, LZMA, PPMd, zstd, xz; split archives (`.z01`, …, `.zip`) | the methods of PKZIP 1 (shrink, reduce, implode), and those for media files |
+| RAR 1.5–4.x and RAR5, CBR | every method from RAR 1.5 to 7, solid too; volume sets (`.part1.rar`, …; `.rar`, `.r00`, …) | |
+| 7z | LZMA, LZMA2, PPMd, bzip2, deflate, Deflate64, zstd, brotli, LZ4, the executable filters; solid too | volume sets (`.7z.001`); the RISC-V filter |
+| tar | bare, gzip, bzip2, xz, zstd, lzip, LZMA, LZ4, compress (`.Z`) | |
+| a single file in any of those | one member, named by the gzip header or after the archive | in xz, the RISC-V filter |
+| ISO 9660, UDF | Joliet, Rock Ridge; UDF 1.02 to 2.60, alone or on the same disc, named streams (`<file>:<stream>`) and write-once and rewritable discs included | |
+| CAB | stored, MSZIP, LZX, Quantum; cabinet sets | |
 
 Self-extracting executables are not opened.
+
+A **set** — RAR volumes, a split ZIP, cabinets that continue one another — reads
+whole from any one of its files, with the others found beside it by name,
+whatever their case. `identify` lists the files it took in as
+`archive.volumes`, so a scan over a directory can pass over the rest. A part
+that is missing is named, and everything it cuts off is `truncated`. The parts
+of a set that lies inside another archive are not put together: they are
+`unsupported`.
 
 ```sh
 gomount stream sample.rar | goyara --rules rules/     # every member's bytes, nothing unpacked to disk
@@ -120,9 +128,9 @@ five outcomes:
 | Outcome | Meaning |
 |---|---|
 | `encrypted` | the member, or the archive's own directory, needs a password |
-| `truncated` | the archive ends early (a ZIP cut short has lost its directory, so none of its members list) |
+| `truncated` | the archive ends early, or a part of its set is missing (a ZIP cut short has lost its directory, so none of its members list) |
 | `corrupt` | its structure or a checksum does not hold |
-| `unsupported` | a method or volume set gomount does not read |
+| `unsupported` | a method gomount does not read, or a part of a set inside another archive |
 | `limit` | a limit below stopped the walk, or a decoder asked for more than 256 MiB of window |
 
 - `stream` prints each problem on stderr and counts them by outcome in its
@@ -345,4 +353,4 @@ checkout.
 
 gomount is released under the [MIT licence](LICENSE). The code and fixtures it carries from VMkatz
 (MIT), Apple's lzfse (BSD-3), Homebrew's test fixtures (BSD-2) and the rarfile project's (ISC) keep
-their own licences, reproduced in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+their own licences, and the RAR 1.5 decoder comes with a term of UnRAR's: all are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
