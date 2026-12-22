@@ -3,8 +3,8 @@ package archive
 // The CAB reader is clean-room, from Microsoft's cabinet format description:
 // the header, the folders (one compressed stream each), the files (a range of
 // a folder's stream) and the data blocks. MSZIP is deflate with the previous
-// block as its dictionary; LZX comes from NextronSystems/lzx. Quantum is not
-// read, nor is a file that goes on in another cabinet of a set.
+// block as its dictionary; LZX is in lzx.go, Quantum in quantum.go. The cabinets of a set are read as one: a folder, and a block in
+// it, may go on from one cabinet to the next.
 
 import (
 	"bytes"
@@ -13,9 +13,8 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
 	"time"
-
-	"github.com/NextronSystems/lzx"
 )
 
 const (
@@ -24,14 +23,26 @@ const (
 	cabHasReserve  = 0x4
 	cabBlock       = 32 << 10 // a data block's unpacked size, but the last
 	cabUTF8        = 0x80
-	cabContinued   = 0xfffd // folder numbers from here: the file spans cabinets
+	cabFromPrev    = 0xfffd // folder numbers from here: the file spans cabinets
+	cabToNext      = 0xfffe
+	cabBoth        = 0xffff
 	cabMaxNameSize = 256
+	cabMaxSet      = 4096
 )
 
+// cabFolder is one compressed stream, a piece in each cabinet it lies in.
 type cabFolder struct {
-	data   int64 // offset of the first block
-	blocks int
+	pieces []cabPiece
 	method uint16
+	ends   error // set when the last piece goes on in a cabinet that is not there
+	starts error // set when the first piece does not begin the stream
+}
+
+type cabPiece struct {
+	src     io.ReaderAt
+	data    int64 // offset of the first block
+	blocks  int
+	reserve int // bytes set aside in each block's header
 }
 
 type cabFile struct {
@@ -42,75 +53,37 @@ type cabFile struct {
 	mtime  time.Time
 }
 
-func readCAB(src source, b *budget, yield func(*entry) error) error {
-	sr := src.reader()
-	var h struct {
-		Signature, _    uint32
-		Size, _         uint32
-		Files, _        uint32
-		Minor, Major    uint8
-		Folders, NFiles uint16
-		Flags           uint16
-		Set, Index      uint16
-	}
-	if err := binary.Read(sr, binary.LittleEndian, &h); err != nil {
-		return unexpected(err)
-	}
-	var reserve struct {
-		Header       uint16
-		Folder, Data uint8
-	}
-	if h.Flags&cabHasReserve != 0 {
-		if err := binary.Read(sr, binary.LittleEndian, &reserve); err != nil {
-			return unexpected(err)
-		}
-	}
-	pos, _ := sr.Seek(int64(reserve.Header), io.SeekCurrent)
-	for _, flag := range []uint16{cabHasPrev, cabHasNext} {
-		for i := 0; h.Flags&flag != 0 && i < 2; i++ { // the cabinet's name, then the disk's
-			s, err := cString(sr, pos)
-			if err != nil {
-				return err
-			}
-			pos += int64(len(s)) + 1
-		}
-	}
-	folders := make([]cabFolder, h.Folders)
-	for i := range folders {
-		var f struct {
-			Data           uint32
-			Blocks, Method uint16
-		}
-		if err := binary.Read(io.NewSectionReader(sr, pos, 8), binary.LittleEndian, &f); err != nil {
-			return unexpected(err)
-		}
-		folders[i] = cabFolder{data: int64(f.Data), blocks: int(f.Blocks), method: f.Method}
-		pos += 8 + int64(reserve.Folder)
-	}
+// cabinet is one file of a set, or all there is.
+type cabinet struct {
+	name       string
+	set        uint16
+	prev, next string // the neighbours' names, where the header has them
+	hasPrev    bool
+	hasNext    bool
+	folders    []cabFolder
+	files      []cabFile
+	err        error // the directory or the file ends early
+}
 
-	files := make([]cabFile, 0, h.NFiles)
-	var dirErr error
-	pos = int64(h.Files)
-	for range h.NFiles {
-		var f struct {
-			Size, Off                 uint32
-			Folder, Date, Time, Attrs uint16
-		}
-		if err := binary.Read(io.NewSectionReader(sr, pos, 16), binary.LittleEndian, &f); err != nil {
-			dirErr = unexpected(err)
-			break
-		}
-		name, err := cString(sr, pos+16)
-		if err != nil {
-			dirErr = err
-			break
-		}
-		pos += 16 + int64(len(name)) + 1
-		if f.Attrs&cabUTF8 == 0 {
-			name = latin1(name)
-		}
-		files = append(files, cabFile{name: name, size: int64(f.Size), off: int64(f.Off), folder: int(f.Folder), mtime: dosTime(f.Date, f.Time)})
+func readCAB(src source, b *budget, yield func(*entry) error) error {
+	own, err := readCabinet(src)
+	if err != nil {
+		return err
 	}
+	set := []*cabinet{own}
+	alone := failf(Unsupported, "cab: the file goes on in another cabinet of the set")
+	before, after := alone, alone
+	if src.dir != nil && (own.hasPrev || own.hasNext) {
+		var open []*part
+		defer func() {
+			for _, p := range open {
+				_ = p.Close()
+			}
+		}()
+		set, before, after = cabSet(src, own, &open)
+	}
+	folders, files := joinCabinets(set, before, after)
+
 	// a folder unpacks front to back
 	sort.SliceStable(files, func(i, j int) bool {
 		if files[i].folder != files[j].folder {
@@ -124,14 +97,14 @@ func readCAB(src source, b *budget, yield func(*entry) error) error {
 	for _, f := range files {
 		e := &entry{name: f.name, exact: true, Member: Member{Type: File, Size: f.size, Mtime: f.mtime}}
 		switch {
-		case f.folder >= cabContinued:
-			e.err = failf(Unsupported, "cab: the file goes on in another cabinet of the set")
 		case f.folder >= len(folders):
 			e.err = failf(Corrupt, "cab: the file names folder %d of %d", f.folder, len(folders))
+		case folders[f.folder].starts != nil:
+			e.err = folders[f.folder].starts
 		default:
 			e.open = func() (io.Reader, error) {
 				if f.folder != current || stream.pos > f.off {
-					stream = &cabStream{src: sr, folder: folders[f.folder], reserve: int(reserve.Data)}
+					stream = &cabStream{folder: folders[f.folder]}
 					stream.r = b.meter(stream.start())
 					current = f.folder
 				}
@@ -145,13 +118,215 @@ func readCAB(src source, b *budget, yield func(*entry) error) error {
 			return err
 		}
 	}
-	if dirErr != nil {
-		return dirErr
+	for _, c := range set {
+		if c.err != nil {
+			return c.err
+		}
 	}
-	if int64(h.Size) > src.size {
-		return failf(Truncated, "cab: the cabinet ends at %d of %d bytes", src.size, h.Size)
+	if src.dir != nil && set[0].hasPrev {
+		return before
+	}
+	if src.dir != nil && set[len(set)-1].hasNext {
+		return after
 	}
 	return nil
+}
+
+// cabSet finds the cabinets of the set own is in, from the first there is on.
+// before and after say what is missing at either end.
+func cabSet(src source, own *cabinet, open *[]*part) (set []*cabinet, before, after error) {
+	load := func(name string) (*cabinet, error) {
+		name = name[strings.LastIndexAny(name, `/\`)+1:]
+		p, err := src.dir.open(name)
+		if err != nil {
+			return nil, err
+		}
+		c, err := readCabinet(p.source())
+		if err != nil || c.set != own.set || len(*open) > cabMaxSet {
+			_ = p.Close()
+			if err == nil {
+				err = &missingPart{name}
+			}
+			return nil, err
+		}
+		*open = append(*open, p)
+		return c, nil
+	}
+	// a cabinet names the one its first file starts in, which may be further
+	// back than the one before
+	first := own
+	seen := map[string]bool{own.name: true}
+	for first.hasPrev {
+		c, err := load(first.prev)
+		if err != nil {
+			before = err
+			break
+		}
+		if seen[c.name] {
+			before = failf(Corrupt, "cab: the cabinets of the set name each other in a circle")
+			break
+		}
+		seen[c.name] = true
+		first = c
+	}
+	onwards := func(c *cabinet) bool {
+		set, after = []*cabinet{c}, nil
+		seen = map[string]bool{c.name: true}
+		found := c == own || c.name == own.name
+		for c.hasNext {
+			n, err := load(c.next)
+			if err == nil && seen[n.name] {
+				err = failf(Corrupt, "cab: the cabinets of the set name each other in a circle")
+			}
+			if err != nil {
+				after = err
+				break
+			}
+			seen[n.name] = true
+			set, c = append(set, n), n
+			found = found || n.name == own.name
+		}
+		return found
+	}
+	if !onwards(first) {
+		before = after // the gap is between the first cabinet and this one
+		onwards(own)
+	}
+	src.dir.used = src.dir.used[:0]
+	for _, c := range set {
+		src.dir.used = append(src.dir.used, c.name)
+	}
+	return set, before, after
+}
+
+// joinCabinets puts the folders and files of the set together. A file that
+// spans cabinets is listed in each of them, and counts where it starts.
+func joinCabinets(set []*cabinet, before, after error) (folders []cabFolder, files []cabFile) {
+	for i, c := range set {
+		fromPrev, toNext := false, false
+		for _, f := range c.files {
+			fromPrev = fromPrev || f.folder == cabFromPrev || f.folder == cabBoth
+			toNext = toNext || f.folder == cabToNext || f.folder == cabBoth
+		}
+		shift := len(folders)
+		own := c.folders
+		if fromPrev && len(own) > 0 {
+			if i > 0 && shift > 0 {
+				shift--
+				last := &folders[shift]
+				last.pieces = append(last.pieces, own[0].pieces...)
+				last.ends = nil
+				own = own[1:]
+			} else {
+				own[0].starts = before
+			}
+		}
+		folders = append(folders, own...)
+		if toNext && len(folders) > 0 && i == len(set)-1 {
+			folders[len(folders)-1].ends = after
+		}
+		for _, f := range c.files {
+			switch f.folder {
+			case cabFromPrev, cabBoth:
+				if i > 0 {
+					continue
+				}
+				f.folder = shift
+			case cabToNext:
+				f.folder = len(folders) - 1
+			default:
+				f.folder += shift
+			}
+			files = append(files, f)
+		}
+	}
+	return folders, files
+}
+
+// readCabinet reads the directory of one cabinet.
+func readCabinet(src source) (*cabinet, error) {
+	sr := src.reader()
+	var h struct {
+		Signature, _    uint32
+		Size, _         uint32
+		Files, _        uint32
+		Minor, Major    uint8
+		Folders, NFiles uint16
+		Flags           uint16
+		Set, Index      uint16
+	}
+	if err := binary.Read(sr, binary.LittleEndian, &h); err != nil {
+		return nil, unexpected(err)
+	}
+	if h.Signature != 0x4643534d {
+		return nil, failf(Corrupt, "cab: %s is not a cabinet", src.name)
+	}
+	var reserve struct {
+		Header       uint16
+		Folder, Data uint8
+	}
+	if h.Flags&cabHasReserve != 0 {
+		if err := binary.Read(sr, binary.LittleEndian, &reserve); err != nil {
+			return nil, unexpected(err)
+		}
+	}
+	c := &cabinet{name: src.name, set: h.Set, hasPrev: h.Flags&cabHasPrev != 0, hasNext: h.Flags&cabHasNext != 0}
+	pos, _ := sr.Seek(int64(reserve.Header), io.SeekCurrent)
+	for _, n := range []struct {
+		has  bool
+		name *string
+	}{{c.hasPrev, &c.prev}, {c.hasNext, &c.next}} {
+		for i := 0; n.has && i < 2; i++ { // the cabinet's name, then the disk's
+			s, err := cString(sr, pos)
+			if err != nil {
+				return nil, err
+			}
+			if i == 0 {
+				*n.name = s
+			}
+			pos += int64(len(s)) + 1
+		}
+	}
+	c.folders = make([]cabFolder, h.Folders)
+	for i := range c.folders {
+		var f struct {
+			Data           uint32
+			Blocks, Method uint16
+		}
+		if err := binary.Read(io.NewSectionReader(sr, pos, 8), binary.LittleEndian, &f); err != nil {
+			return nil, unexpected(err)
+		}
+		c.folders[i] = cabFolder{method: f.Method,
+			pieces: []cabPiece{{src: sr, data: int64(f.Data), blocks: int(f.Blocks), reserve: int(reserve.Data)}}}
+		pos += 8 + int64(reserve.Folder)
+	}
+
+	c.files = make([]cabFile, 0, h.NFiles)
+	pos = int64(h.Files)
+	for range h.NFiles {
+		var f struct {
+			Size, Off                 uint32
+			Folder, Date, Time, Attrs uint16
+		}
+		if err := binary.Read(io.NewSectionReader(sr, pos, 16), binary.LittleEndian, &f); err != nil {
+			c.err = unexpected(err)
+			return c, nil
+		}
+		name, err := cString(sr, pos+16)
+		if err != nil {
+			c.err = err
+			return c, nil
+		}
+		pos += 16 + int64(len(name)) + 1
+		if f.Attrs&cabUTF8 == 0 {
+			name = latin1(name)
+		}
+		c.files = append(c.files, cabFile{name: name, size: int64(f.Size), off: int64(f.Off), folder: int(f.Folder), mtime: dosTime(f.Date, f.Time)})
+	}
+	if int64(h.Size) > src.size {
+		c.err = failf(Truncated, "cab: the cabinet ends at %d of %d bytes", src.size, h.Size)
+	}
+	return c, nil
 }
 
 func cString(ra io.ReaderAt, off int64) (string, error) {
@@ -205,13 +380,12 @@ func (c *cabFileReader) Read(p []byte) (int, error) {
 
 // cabStream is a folder's unpacked stream.
 type cabStream struct {
-	src     *io.SectionReader
-	folder  cabFolder
-	reserve int
-	r       io.Reader
-	pos     int64 // unpacked bytes delivered
-	next    int   // blocks taken
-	off     int64 // offset of the next block
+	folder cabFolder
+	r      io.Reader
+	pos    int64 // unpacked bytes delivered
+	piece  int   // of the folder, being read
+	next   int   // blocks taken of it
+	off    int64 // offset of the next one
 }
 
 func (s *cabStream) Read(p []byte) (int, error) {
@@ -221,7 +395,6 @@ func (s *cabStream) Read(p []byte) (int, error) {
 }
 
 func (s *cabStream) start() io.Reader {
-	s.off = s.folder.data
 	switch s.folder.method & 0xf {
 	case 0:
 		return &blockReader{next: func() ([]byte, error) { b, _, err := s.block(); return b, err }}
@@ -247,36 +420,78 @@ func (s *cabStream) start() io.Reader {
 		if window < 15 || window > 21 {
 			return errReader{failf(Corrupt, "cab: a 2^%d LZX window", window)}
 		}
-		r, err := lzx.New(&blockReader{next: func() ([]byte, error) { b, _, err := s.block(); return b, err }}, 1<<window, 0)
-		if err != nil {
-			return errReader{unexpected(err)}
-		}
-		return r
+		z := newLZX(uint(window))
+		return &blockReader{next: func() ([]byte, error) {
+			b, size, err := s.block()
+			if err != nil {
+				return nil, err
+			}
+			return z.frame(b, size)
+		}}
 	case 2:
-		return errReader{failf(Unsupported, "cab: Quantum compression is not read")}
+		window := s.folder.method >> 8 & 0x1f
+		if window < 10 || window > 21 {
+			return errReader{failf(Corrupt, "cab: a 2^%d Quantum window", window)}
+		}
+		q := newQuantum(uint(window))
+		return &blockReader{next: func() ([]byte, error) {
+			b, size, err := s.block()
+			if err != nil {
+				return nil, err
+			}
+			return q.block(b, size)
+		}}
 	}
 	return errReader{failf(Corrupt, "cab: unknown compression %d", s.folder.method&0xf)}
 }
 
-// block reads the next data block, checked, and its unpacked size.
+// block reads the next data block and its unpacked size. One split between
+// two cabinets has no size in the first.
 func (s *cabStream) block() ([]byte, int, error) {
-	if s.next == s.folder.blocks {
-		return nil, 0, io.EOF
+	b, size, err := s.part()
+	for err == nil && size == 0 {
+		if s.piece != len(s.folder.pieces)-1 && s.next != s.folder.pieces[s.piece].blocks {
+			return nil, 0, failf(Corrupt, "cab: a block without a size")
+		}
+		var more []byte
+		more, size, err = s.part()
+		if isEOF(err) {
+			err = failf(Corrupt, "cab: a block without a size")
+		}
+		if b = append(b, more...); len(b) > 1<<20 {
+			return nil, 0, failf(Corrupt, "cab: a block in too many parts")
+		}
+	}
+	return b, size, err
+}
+
+// part reads what the cabinet has of the next block, checked.
+func (s *cabStream) part() ([]byte, int, error) {
+	for s.next == s.folder.pieces[s.piece].blocks {
+		if s.piece == len(s.folder.pieces)-1 {
+			if s.folder.ends != nil {
+				return nil, 0, s.folder.ends
+			}
+			return nil, 0, io.EOF
+		}
+		s.piece++
+		s.next = 0
+	}
+	p := s.folder.pieces[s.piece]
+	if s.next == 0 {
+		s.off = p.data
 	}
 	s.next++
-	h := make([]byte, 8+s.reserve)
-	if _, err := s.src.ReadAt(h, s.off); err != nil {
+	h := make([]byte, 8+p.reserve)
+	if _, err := p.src.ReadAt(h, s.off); err != nil {
 		return nil, 0, unexpected(err)
 	}
 	packed, size := int(binary.LittleEndian.Uint16(h[4:])), int(binary.LittleEndian.Uint16(h[6:]))
-	if size == 0 {
-		return nil, 0, failf(Unsupported, "cab: the data goes on in another cabinet of the set")
-	}
 	if size > cabBlock {
 		return nil, 0, failf(Corrupt, "cab: a %d byte block", size)
 	}
 	b := make([]byte, packed)
-	if _, err := s.src.ReadAt(b, s.off+int64(len(h))); err != nil && packed > 0 {
+	if _, err := p.src.ReadAt(b, s.off+int64(len(h))); err != nil && packed > 0 {
 		return nil, 0, unexpected(err)
 	}
 	s.off += int64(len(h) + packed)

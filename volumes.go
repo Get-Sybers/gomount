@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -136,6 +137,11 @@ func apfsVolumes(container volumeRef) []volumeRef {
 // so. Past it the file is a device the image was once written to.
 const isoSlack = 16 << 20
 
+// archiveOptions are the archive reader's for the image at imgPath.
+func archiveOptions(imgPath string, limits *archive.Limits) archive.Options {
+	return archive.Options{Name: filepath.Base(imgPath), Limits: limits, Dir: os.DirFS(filepath.Dir(imgPath))}
+}
+
 // resolveVolumes peels the stack over an opened image. opts are the archive
 // reader's, for an image that is an ordinary archive.
 func resolveVolumes(ra io.ReaderAt, size int64, opts archive.Options) ([]volumeRef, []*lvm.VG, error) {
@@ -150,10 +156,10 @@ func resolveVolumes(ra io.ReaderAt, size int64, opts archive.Options) ([]volumeR
 	}
 	vol := volumeRef{Index: 1, Source: archive.FSType, Size: size, FSType: archive.FSType,
 		TypeName: string(a.Format()) + " archive", ra: ra, archive: a}
-	if a.Format() != archive.ISO9660 {
+	if a.Format() != archive.ISO9660 && a.Format() != archive.UDF {
 		return []volumeRef{vol}, nil, nil
 	}
-	// An ISO 9660 image leaves its first 32 KiB to others: it can carry a
+	// An ISO 9660 or UDF image leaves its first 32 KiB to others: it can carry a
 	// partition table (a hybrid image), and its descriptor outlives it on a
 	// stick that was partitioned again. A whole-disk filesystem outranks it,
 	// and so do the partitions of a file far longer than the image.
@@ -319,7 +325,7 @@ func openVolume(imgPath string, volume int, lvName string, limits *archive.Limit
 	if err != nil {
 		return nil, nil, volumeRef{}, nil, fmt.Errorf("open image: %w", err)
 	}
-	vols, _, err := resolveVolumes(ra, size, archive.Options{Name: filepath.Base(imgPath), Limits: limits})
+	vols, _, err := resolveVolumes(ra, size, archiveOptions(imgPath, limits))
 	if err != nil {
 		_ = closeImage()
 		return nil, nil, volumeRef{}, nil, err

@@ -31,11 +31,17 @@ func decompress(f Format, r io.Reader) (io.Reader, streamInfo, error) {
 	case Bzip2, TarBzip2:
 		d = bzip2.NewReader(r)
 	case XZ, TarXZ:
-		d, err = openXZ(bufio.NewReader(r))
+		d, err = openXZ(r)
 	case Zstd, TarZstd:
 		d, err = openZstd(r)
 	case Lzip, TarLzip:
 		d = &lzipReader{r: bufio.NewReader(r)}
+	case LZMA, TarLZMA:
+		d, err = openLZMAFile(r)
+	case LZ4, TarLZ4:
+		d, err = openLZ4(r)
+	case Compress, TarZ:
+		d, err = openCompress(r)
 	default:
 		err = failf(Unsupported, "%s: not a compressed stream", f)
 	}
@@ -99,7 +105,7 @@ func plainOf(f Format) (Format, bool) {
 func contentName(name string) string {
 	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
 	switch ext := path.Ext(base); strings.ToLower(ext) {
-	case ".gz", ".bz2", ".xz", ".zst", ".lz", ".z":
+	case ".gz", ".bz2", ".xz", ".zst", ".lz", ".lzma", ".lz4", ".z":
 		if s := strings.TrimSuffix(base, ext); s != "" {
 			return s
 		}

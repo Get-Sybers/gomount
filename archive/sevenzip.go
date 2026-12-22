@@ -9,11 +9,10 @@ import (
 
 	"github.com/bodgit/sevenzip"
 	"github.com/stangelandcl/ppmd"
-	"github.com/ulikunitz/xz/lzma"
 )
 
-// The 7z reader takes its decoders from a registry of its package. Four of
-// them are replaced there: AES, because gomount has no password and the
+// The 7z reader takes its decoders from a registry of its package. Deflate64
+// and two filters are added there, and four replaced: AES, because gomount has no password and the
 // refusal has to be told from damage, and the three whose memory the archive
 // chooses, to bound it.
 func init() {
@@ -36,16 +35,13 @@ func init() {
 		}
 		return openLZMA(props, size, r)
 	})
-	reg([]byte{0x21}, func(props []byte, _ uint64, r io.Reader) (io.Reader, error) {
-		if len(props) != 1 || props[0] > 40 {
-			return nil, failf(Corrupt, "7z: bad LZMA2 properties")
-		}
-		dict := int64(2|props[0]&1) << (props[0]/2 + 11)
-		if err := checkDictionary(dict); err != nil {
-			return nil, err
-		}
-		return lzma.Reader2Config{DictCap: int(dict)}.NewReader2(r)
-	})
+	reg([]byte{0x21}, func(props []byte, _ uint64, r io.Reader) (io.Reader, error) { return openLZMA2(props, r) })
+	branch := func(f branchFilter) func([]byte, uint64, io.Reader) (io.Reader, error) {
+		return func(_ []byte, _ uint64, r io.Reader) (io.Reader, error) { return &branchReader{r: r, filter: f}, nil }
+	}
+	reg([]byte{0x03, 0x03, 0x04, 0x01}, branch(branchIA64))
+	reg([]byte{0x03, 0x03, 0x07, 0x01}, branch(branchARMT))
+	reg([]byte{0x04, 0x01, 0x09}, func(_ []byte, _ uint64, r io.Reader) (io.Reader, error) { return openDeflate64(r), nil })
 	reg([]byte{0x03, 0x04, 0x01}, func(props []byte, size uint64, r io.Reader) (io.Reader, error) {
 		if len(props) != 5 {
 			return nil, failf(Corrupt, "7z: bad PPMd properties")
@@ -129,8 +125,8 @@ func read7z(src source, b *budget, yield func(*entry) error) error {
 	return nil
 }
 
-// crcReader holds a member to its size and checksum, which the 7z reader
-// leaves to its caller. A zero checksum is one the archive does not carry.
+// crcReader holds a member to its size and checksum, where the decoder leaves
+// them to its caller. A zero checksum is one the archive does not carry.
 type crcReader struct {
 	r    io.Reader
 	h    hash.Hash32
@@ -147,7 +143,7 @@ func (c *crcReader) Read(p []byte) (int, error) {
 		case c.left > 0:
 			err = io.ErrUnexpectedEOF
 		case c.want != 0 && c.h.Sum32() != c.want:
-			err = failf(Corrupt, "7z: checksum error")
+			err = failf(Corrupt, "checksum error")
 		}
 	}
 	return n, err

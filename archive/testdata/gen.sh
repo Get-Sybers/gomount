@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates the committed archive fixtures with the formats' own tools
-# (7zip, gcab, xorriso, genisoimage, zip, xz, zstd, lzip, bzip2): the readers
+# (7zip, gcab, xorriso, genisoimage, zip, xz, zstd, lzip, bzip2, ncompress, lz4): the readers
 # under test never write what they read. Every fixture holds the same small
 # tree, so one table of expectations serves them all.
 #
@@ -8,7 +8,14 @@
 #
 # The rar*.rar fixtures are not generated here — no free tool writes RAR. They
 # are test files of the rarfile project (ISC, THIRD_PARTY_NOTICES.md), under
-# their upstream names. Archives of other shapes (RAR 2.0 with an e-book and
+# their upstream names.
+#
+# Nor are the ones for decoders no free packer exists for: lzx.cab,
+# quantum.cab and rar15-solid.rar hold random streams, valid ones, whose
+# content cabextract, 7-Zip and unrar agree on. filters.xz is eight streams of
+# the same bytes, dense with branches, one for each filter xz has.
+#
+# Archives of other shapes (RAR 2.0 with an e-book and
 # shortcuts, nested and damaged ones, bombs) are built by the tests.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -32,7 +39,7 @@ rm -f "$here"/tree.* "$here"/long.txt.* "$here"/solid.7z "$here"/encrypted* "$he
 7z a -bd -y -m0=Copy -psecret "$here/encrypted-stored.7z" "${files[@]}" >/dev/null
 7z a -bd -y -psecret -mhe=on "$here/encrypted-names.7z" "${files[@]}" >/dev/null
 zip -q -X -P secret "$here/encrypted.zip" "${files[@]}"
-for m in BZip2 LZMA ZSTD XZ; do
+for m in BZip2 LZMA ZSTD XZ Deflate64 PPMd; do
   # a 7z without the method leaves that one out
   7z a -bd -y -tzip -mm="$m" "$here/tree.${m,,}.zip" "${files[@]}" >/dev/null || rm -f "$here/tree.${m,,}.zip"
 done
@@ -50,6 +57,12 @@ bzip2 -9c docs/long.txt >"$here/long.txt.bz2"
 xz -9c docs/long.txt >"$here/long.txt.xz"
 zstd -q -19c docs/long.txt >"$here/long.txt.zst"
 lzip -9c docs/long.txt >"$here/long.txt.lz"
+for f in docs/long.txt "$work/tree.tar"; do
+  n="$here/$(basename "$f")"
+  compress -f -c "$f" >"$n.Z"
+  lz4 -q -9c "$f" >"$n.lz4"
+  xz --format=lzma -9c "$f" >"$n.lzma"
+done
 
 ln -s ../hello.txt docs/hello-link
 touch -h -d '2026-01-02T03:04:06Z' docs/hello-link docs .

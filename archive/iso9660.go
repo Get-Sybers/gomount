@@ -3,8 +3,7 @@ package archive
 // The ISO 9660 reader is clean-room, from ECMA-119, the Joliet specification
 // and the Rock Ridge (RRIP 1.12) and SUSP documents: volume descriptors,
 // directory records, multi-extent files, Joliet names, and Rock Ridge names,
-// modes, owners and symlinks. UDF, which shares the disc on some images, is
-// reported and not read.
+// modes, owners and symlinks. UDF, alone or on the same disc, is in udf.go.
 
 import (
 	"encoding/binary"
@@ -32,6 +31,8 @@ type isoReader struct {
 	skip int  // the SUSP bytes to pass over in each record
 	rock bool // the tree carries Rock Ridge
 	wide bool // the tree carries Joliet names
+
+	yielded, stopped bool // of the UDF tree
 }
 
 type isoRecord struct {
@@ -57,14 +58,15 @@ scan:
 	for i := int64(0); i < 64; i++ {
 		d, err := r.at(isoDescriptors+i*isoSector, isoSector)
 		if err != nil {
-			if primary == nil {
+			if primary == nil && !udf {
 				return err
 			}
-			break
+			break scan
 		}
 		switch id := string(d[1:6]); {
 		case strings.HasPrefix(id, "NSR0"):
 			udf = true
+		case id == "\x00\x00\x00\x00\x00": // UDF's descriptors stand a sector apart, which may be 4 KiB
 		case id != "CD001" && id != "BEA01" && id != "TEA01" && id != "BOOT2":
 			break scan
 		case id == "CD001" && d[0] == 1 && primary == nil:
@@ -73,6 +75,9 @@ scan:
 		case id == "CD001" && d[0] == 2 && d[88] == '%' && d[89] == '/' && (d[90] == '@' || d[90] == 'C' || d[90] == 'E'):
 			joliet = d
 		}
+	}
+	if primary == nil && udf {
+		return readUDF(r, false)
 	}
 	if primary == nil {
 		return failf(Corrupt, "iso9660: no primary volume descriptor")
@@ -89,7 +94,16 @@ scan:
 	if !r.rock && joliet != nil {
 		trees[0], trees[1] = trees[1], trees[0]
 	}
+	// UDF names everything in full, so it goes before all but Rock Ridge, which
+	// says more of a file. When it does not read, the others still do.
 	skip := r.skip
+	rock := r.rock
+	var udfErr error
+	if udf && !rock {
+		if udfErr = r.udf(false); udfErr != nil && r.stopped {
+			return udfErr
+		}
+	}
 	for i, t := range trees {
 		if t.desc == nil {
 			continue
@@ -102,23 +116,39 @@ scan:
 		if err != nil {
 			return err
 		}
-		if err := r.dir(root, "", 0, i > 0); err != nil {
+		if err := r.dir(root, "", 0, i > 0 || udf && !rock && r.yielded); err != nil {
 			return err
 		}
 	}
-	switch {
-	case end > src.size:
-		return failf(Truncated, "iso9660: the image ends at %d of %d bytes", src.size, end)
-	case udf:
-		return failf(Unsupported, "iso9660: the image also carries a UDF file system, which is not read")
+	if udf && rock {
+		if udfErr = r.udf(true); udfErr != nil && r.stopped {
+			return udfErr
+		}
 	}
-	return nil
+	if end > src.size {
+		return failf(Truncated, "iso9660: the image ends at %d of %d bytes", src.size, end)
+	}
+	return udfErr
+}
+
+// udf reads the UDF tree of the disc, noting whether it gave any member and
+// whether the walk was ended from outside.
+func (r *isoReader) udf(rest bool) error {
+	yield := r.yield
+	defer func() { r.yield = yield }()
+	r.yield = func(e *entry) error {
+		r.yielded = true
+		err := yield(e)
+		r.stopped = r.stopped || err != nil
+		return err
+	}
+	return readUDF(r, rest)
 }
 
 // at reads n bytes at off, whole.
 func (r *isoReader) at(off, n int64) ([]byte, error) {
 	if off < 0 || n < 0 || off+n > r.src.size {
-		return nil, failf(Truncated, "iso9660: %d bytes at %d lie past the end of the image", n, off)
+		return nil, failf(Truncated, "%d bytes at %d lie past the end of the image", n, off)
 	}
 	b := make([]byte, n)
 	if _, err := r.src.ra.ReadAt(b, off); err != nil {
