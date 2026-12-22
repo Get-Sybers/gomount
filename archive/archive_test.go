@@ -400,6 +400,12 @@ func gzipOf(t *testing.T, name string, body []byte) []byte {
 // rar20 writes a RAR archive the way RAR 2.0 on Windows does, members stored:
 // no end-of-archive block, DOS times, backslashes in names.
 func rar20(files ...file) []byte {
+	return rar20Archive(0x30, func(b string) []byte { return []byte(b) }, files...)
+}
+
+// rar20Archive writes the archive with each body packed by pack, under the
+// method byte that says so (0x30 is stored).
+func rar20Archive(method byte, pack func(string) []byte, files ...file) []byte {
 	block := func(typ byte, flags uint16, fields, data []byte) []byte {
 		h := []byte{typ}
 		h = binary.LittleEndian.AppendUint16(h, flags)
@@ -411,16 +417,17 @@ func rar20(files ...file) []byte {
 	out := []byte("Rar!\x1a\x07\x00")
 	out = append(out, block(0x73, 0, make([]byte, 6), nil)...)
 	for _, f := range files {
-		h := binary.LittleEndian.AppendUint32(nil, uint32(len(f.body)))
+		data := pack(f.body)
+		h := binary.LittleEndian.AppendUint32(nil, uint32(len(data)))
 		h = binary.LittleEndian.AppendUint32(h, uint32(len(f.body)))
 		h = append(h, 2) // Windows
 		h = binary.LittleEndian.AppendUint32(h, crc32.ChecksumIEEE([]byte(f.body)))
 		h = binary.LittleEndian.AppendUint32(h, (2001-1980)<<25|2<<21|3<<16|4<<11|5<<5)
-		h = append(h, 20, 0x30)
+		h = append(h, 20, method)
 		h = binary.LittleEndian.AppendUint16(h, uint16(len(f.name)))
 		h = binary.LittleEndian.AppendUint32(h, 0x20)
 		h = append(h, f.name...)
-		out = append(out, block(0x74, 0x8000, h, []byte(f.body))...)
+		out = append(out, block(0x74, 0x8000, h, data)...)
 	}
 	return out
 }
@@ -450,6 +457,94 @@ func TestRAR20Ebooks(t *testing.T) {
 			t.Errorf("%s: a backslash is a separator, not an odd name (%q)", g.m.Path, g.m.StoredName)
 		}
 	}
+}
+
+// TestRAR20Packed reads members RAR 2.0's own method packed. unrar and unar
+// extract the same archive to the same bytes.
+func TestRAR20Packed(t *testing.T) {
+	text := strings.Repeat("abab cccccccccccc 0123 ", 40) + "end\n"
+	data := rar20Archive(0x33, packRAR20, file{`Books\a.epub`, string(epub(t))}, file{"text.txt", text})
+	if p := os.Getenv("GOMOUNT_KEEP_RAR20"); p != "" { // for a look with other tools
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(packRAR20(text)) >= len(text) {
+		t.Error("nothing was packed")
+	}
+	gs, rep := walkAll(t, open(t, data, nil))
+	wantClean(t, rep)
+	if b := bodies(gs); b["/text.txt"] != text || b["/Books/a.epub!/mimetype"] != "application/epub+zip" {
+		t.Errorf("content = %.60q", b["/text.txt"])
+	}
+}
+
+// packRAR20 packs body as one RAR 2.0 LZ block with fixed codes: nine bits a
+// literal, four a match length from 3 to 10, two a distance from 1 to 4.
+func packRAR20(body string) []byte {
+	var out []byte
+	free := 0
+	put := func(v, n int) {
+		for n--; n >= 0; n-- {
+			if free == 0 {
+				out, free = append(out, 0), 8
+			}
+			free--
+			out[len(out)-1] |= byte(v>>n&1) << free
+		}
+	}
+	put(0, 2) // no audio, no table kept
+	level := map[int]int{}
+	for sym := range 19 { // the code lengths' own code: eight symbols of three bits
+		switch sym {
+		case 0, 1, 2, 4, 9, 16, 17, 18:
+			level[sym] = len(level)
+			put(3, 4)
+		default:
+			put(0, 4)
+		}
+	}
+	length := func(n, times int) {
+		for range times {
+			put(level[n], 3)
+		}
+	}
+	zeros := func(n int) { length(18, 1); put(n-11, 7) }
+	length(9, 1) // the literals
+	for range 42 {
+		length(16, 1)
+		put(3, 2) // six more of the last
+	}
+	length(16, 1)
+	put(0, 2) // three more
+	zeros(14)
+	length(4, 8) // the match lengths
+	zeros(20)
+	length(2, 4) // the distances
+	zeros(44)
+	length(1, 2) // the repeated lengths, unused
+	zeros(26)
+	for i := 0; i < len(body); {
+		best, dist := 0, 0
+		for d := 1; d <= min(4, i); d++ {
+			n := 0
+			for n < 10 && i+n < len(body) && body[i+n] == body[i+n-d] {
+				n++
+			}
+			if n > best {
+				best, dist = n, d
+			}
+		}
+		if best < 3 {
+			put(256+int(body[i]), 9) // canonical: the shorter codes come first
+			i++
+			continue
+		}
+		put(best-3, 4)
+		put(dist-1, 2)
+		i += best
+	}
+	return append(out, 0, 0, 0, 0)
 }
 
 func TestNested(t *testing.T) {
@@ -566,6 +661,36 @@ func TestOddNames(t *testing.T) {
 	gs, _ = walkAll(t, open(t, zipOf(t, file{"..", "hidden"}), nil))
 	if len(gs) != 1 || gs[0].m.Path != "/unnamed-0" || gs[0].m.StoredName != ".." || gs[0].body != "hidden" {
 		t.Errorf("a file named .. = %+v", gs)
+	}
+}
+
+// TestEPUB: a ZIP-based document opens on its own, whatever it is called.
+func TestEPUB(t *testing.T) {
+	a := open(t, epub(t), nil)
+	gs, rep := walkAll(t, a)
+	wantClean(t, rep)
+	if b := bodies(gs); a.Format() != Zip || len(b) != 2 || b["/mimetype"] != "application/epub+zip" || b["/OEBPS/ch1.xhtml"] != "<p>one</p>" {
+		t.Errorf("%s: %v", a.Format(), b)
+	}
+}
+
+// TestCompressedFileFormats: a stream that holds no tar is one file, in every
+// compression.
+func TestCompressedFileFormats(t *testing.T) {
+	for name, format := range map[string]Format{"long.txt.gz": Gzip, "long.txt.bz2": Bzip2, "long.txt.xz": XZ, "long.txt.zst": Zstd, "long.txt.lz": Lzip} {
+		data, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, ok := Open(bytes.NewReader(data), int64(len(data)), Options{Name: name})
+		if !ok || a.Format() != format {
+			t.Fatalf("%s: not opened as %s", name, format)
+		}
+		gs, rep := walkAll(t, a)
+		wantClean(t, rep)
+		if len(gs) != 1 || gs[0].m.Path != "/long.txt" || gs[0].body != longText() {
+			t.Errorf("%s: %d members", name, len(gs))
+		}
 	}
 }
 

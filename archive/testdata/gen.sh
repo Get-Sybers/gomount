@@ -25,7 +25,7 @@ awk 'BEGIN { for (i = 0; i < 1500; i++) printf "line %d of a longer member\n", i
 find . -exec touch -h -d '2026-01-02T03:04:06Z' {} +
 
 files=(hello.txt docs/link.url docs/long.txt)
-rm -f "$here"/tree.* "$here"/solid.7z "$here"/encrypted* "$here"/*.iso
+rm -f "$here"/tree.* "$here"/long.txt.* "$here"/solid.7z "$here"/encrypted* "$here"/*.iso
 7z a -bd -y -ms=on -m0=lzma2 "$here/solid.7z" "${files[@]}" >/dev/null
 7z a -bd -y -m0=PPMd "$here/tree.ppmd.7z" "${files[@]}" >/dev/null
 7z a -bd -y -psecret "$here/encrypted.7z" "${files[@]}" >/dev/null
@@ -45,6 +45,11 @@ bzip2 -9c "$work/tree.tar" >"$here/tree.tar.bz2"
 xz -9c "$work/tree.tar" >"$here/tree.tar.xz"
 zstd -q -19c "$work/tree.tar" >"$here/tree.tar.zst"
 lzip -9c "$work/tree.tar" >"$here/tree.tar.lz"
+gzip -9nc docs/long.txt >"$here/long.txt.gz"
+bzip2 -9c docs/long.txt >"$here/long.txt.bz2"
+xz -9c docs/long.txt >"$here/long.txt.xz"
+zstd -q -19c docs/long.txt >"$here/long.txt.zst"
+lzip -9c docs/long.txt >"$here/long.txt.lz"
 
 ln -s ../hello.txt docs/hello-link
 touch -h -d '2026-01-02T03:04:06Z' docs/hello-link docs .
