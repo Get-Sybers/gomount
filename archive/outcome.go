@@ -10,48 +10,37 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/nwaples/rardecode/v2"
 	"github.com/ulikunitz/xz/lzma"
-)
 
-// Outcome says why something in an archive could not be read. The empty
-// Outcome is a clean read.
-type Outcome string
-
-// The outcomes a consumer tells apart.
-const (
-	Encrypted   Outcome = "encrypted"   // a password is needed
-	Truncated   Outcome = "truncated"   // the archive ends early, or lacks a part of its set
-	Corrupt     Outcome = "corrupt"     // its structure or a checksum does not hold
-	Unsupported Outcome = "unsupported" // a method gomount does not read, or a part of a set inside another archive
-	Limit       Outcome = "limit"       // Limits, or the decoder memory bound, stopped the read
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // Problem is one thing a walk could not read.
 type Problem struct {
-	Path    string  // the member, or the nested archive; "/" is the archive itself
-	Format  Format  // the archive's format when Archive is set, else that of the archive holding the member
-	Archive bool    // the archive as a whole, not one member's bytes
-	Outcome Outcome // why
-	Detail  string  // the decoder's words
+	Path    string            // the member, or the nested archive; "/" is the archive itself
+	Format  fileformat.Format // the archive's format when Archive is set, else that of the archive holding the member
+	Archive bool              // the archive as a whole, not one member's bytes
+	Outcome fileformat.Kind   // why
+	Detail  string            // the decoder's words
 }
 
 func (p Problem) String() string { return fmt.Sprintf("%s: %s: %s", p.Path, p.Outcome, p.Detail) }
 
 // outcomeError is an error that knows its outcome.
 type outcomeError struct {
-	outcome Outcome
+	outcome fileformat.Kind
 	msg     string
 }
 
 func (e *outcomeError) Error() string { return e.msg }
 
-func failf(o Outcome, format string, args ...any) error {
+func failf(o fileformat.Kind, format string, args ...any) error {
 	return &outcomeError{outcome: o, msg: fmt.Sprintf(format, args...)}
 }
 
-var errEncrypted = failf(Encrypted, "encrypted: a password is needed")
+var errEncrypted = failf(fileformat.Encrypted, "encrypted: a password is needed")
 
 // OutcomeOf classifies a read error from a walk.
-func OutcomeOf(err error) Outcome {
+func OutcomeOf(err error) fileformat.Kind {
 	var own *outcomeError
 	var dict *lzma.ErrDictSize
 	var part *missingPart
@@ -69,18 +58,18 @@ func OutcomeOf(err error) Outcome {
 	case errors.As(err, &own):
 		return own.outcome
 	case errors.As(err, &part):
-		return Truncated
+		return fileformat.Truncated
 	case is(rardecode.ErrArchiveEncrypted, rardecode.ErrArchivedFileEncrypted, rardecode.ErrBadPassword):
-		return Encrypted
+		return fileformat.Encrypted
 	case is(rardecode.ErrDictionaryTooLarge, zstd.ErrWindowSizeExceeded, zstd.ErrDecoderSizeExceeded), errors.As(err, &dict):
-		return Limit
+		return fileformat.Limit
 	case is(zip.ErrAlgorithm, rardecode.ErrUnsupportedDecoder, rardecode.ErrUnknownDecoder, rardecode.ErrMultipleDecoders,
 		rardecode.ErrMultiVolume, rardecode.ErrBadVolumeNumber, rardecode.ErrUnknownVersion, rardecode.ErrUnknownEncryptMethod), isUnsupported7z(err):
-		return Unsupported
+		return fileformat.Unsupported
 	case is(io.ErrUnexpectedEOF, io.EOF, rardecode.ErrUnexpectedArcEnd, rardecode.ErrDecoderOutOfData):
-		return Truncated
+		return fileformat.Truncated
 	case is(tar.ErrHeader):
-		return Corrupt
+		return fileformat.Corrupt
 	}
-	return Corrupt
+	return fileformat.Corrupt
 }

@@ -7,6 +7,8 @@ package archive
 import (
 	"bufio"
 	"io"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const window64 = 64 << 10
@@ -26,7 +28,7 @@ type prefixCode struct {
 }
 
 var (
-	errDeflate64    = failf(Corrupt, "deflate64: data error")
+	errDeflate64    = failf(fileformat.Corrupt, "deflate64: data error")
 	fixed64, dist64 = fixedCodes()
 )
 

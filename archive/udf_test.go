@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // udfLayout is a way to write a UDF volume. No tool at hand writes most of
@@ -494,7 +496,7 @@ func TestUDF(t *testing.T) {
 				}
 			}
 			a := open(t, b, nil)
-			if a.Format() != UDF {
+			if a.Format() != fileformat.UDF {
 				t.Fatalf("format = %s", a.Format())
 			}
 			gs, rep := walkAll(t, a)
@@ -529,13 +531,13 @@ func TestUDF(t *testing.T) {
 func TestUDFDamage(t *testing.T) {
 	b, _ := buildUDF(udfLayout{bs: 2048})
 	_, rep := walkAll(t, open(t, b[:260*2048], nil))
-	wantOutcomes(t, rep, map[Outcome]int{Truncated: 1})
+	wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Truncated: 1})
 	_, rep = walkAll(t, open(t, b[:40*2048], nil))
-	wantOutcomes(t, rep, map[Outcome]int{Truncated: 1})
+	wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Truncated: 1})
 
 	b, _ = buildUDF(udfLayout{bs: 2048, kind: "virtual"})
 	_, rep = walkAll(t, open(t, b[:len(b)-2048], nil))
-	wantOutcomes(t, rep, map[Outcome]int{Truncated: 1})
+	wantOutcomes(t, rep, map[fileformat.Kind]int{fileformat.Truncated: 1})
 	if !strings.Contains(rep.Problems[0].Detail, "virtual allocation table") {
 		t.Errorf("detail = %q", rep.Problems[0].Detail)
 	}

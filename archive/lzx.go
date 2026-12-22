@@ -5,7 +5,11 @@ package archive
 // window of 32 KiB to 2 MiB, cut into frames of 32 KiB that each start on a
 // 16-bit boundary and fill one data block of the cabinet.
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
+)
 
 const (
 	lzxChars     = 256
@@ -19,7 +23,7 @@ var (
 	lzxExtra [50]uint
 	lzxSlots = map[uint]int{15: 30, 16: 32, 17: 34, 18: 36, 19: 38, 20: 42, 21: 50}
 
-	errLZX = failf(Corrupt, "cab: LZX data error")
+	errLZX = failf(fileformat.Corrupt, "cab: LZX data error")
 )
 
 func init() {

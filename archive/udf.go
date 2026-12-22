@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const (
@@ -99,7 +101,7 @@ func (u *udfReader) tagged(off, n int64) (id uint16, b []byte, err error) {
 		return 0, nil, err
 	}
 	if !udfTag(b) {
-		return 0, nil, failf(Corrupt, "udf: no descriptor at %d", off)
+		return 0, nil, failf(fileformat.Corrupt, "udf: no descriptor at %d", off)
 	}
 	return binary.LittleEndian.Uint16(b), b, nil
 }
@@ -156,7 +158,7 @@ scan:
 		}
 	}
 	if anchor == nil {
-		return udfAddr{}, failf(Truncated, "udf: no anchor: the image ends early or its head is damaged")
+		return udfAddr{}, failf(fileformat.Truncated, "udf: no anchor: the image ends early or its head is damaged")
 	}
 	var err error
 	for _, x := range []int{16, 24} { // the main sequence, then the reserve one
@@ -181,7 +183,7 @@ func (u *udfReader) sequence(at, size int64) (udfAddr, error) {
 		switch id {
 		case udfPointer:
 			if hops++; hops > 16 {
-				return udfAddr{}, failf(Corrupt, "udf: the volume descriptors go in a circle")
+				return udfAddr{}, failf(fileformat.Corrupt, "udf: the volume descriptors go in a circle")
 			}
 			at, size, i = int64(le.Uint32(b[24:])), int64(le.Uint32(b[20:])), -1
 		case udfPartition:
@@ -197,10 +199,10 @@ func (u *udfReader) sequence(at, size int64) (udfAddr, error) {
 		}
 	}
 	if logical == nil {
-		return udfAddr{}, failf(Corrupt, "udf: no logical volume")
+		return udfAddr{}, failf(fileformat.Corrupt, "udf: no logical volume")
 	}
 	if int64(le.Uint32(logical[212:])) != u.bs {
-		return udfAddr{}, failf(Unsupported, "udf: blocks of %d bytes on sectors of %d", le.Uint32(logical[212:]), u.bs)
+		return udfAddr{}, failf(fileformat.Unsupported, "udf: blocks of %d bytes on sectors of %d", le.Uint32(logical[212:]), u.bs)
 	}
 	maps := logical[440:]
 	if n := int64(le.Uint32(logical[264:])); n < int64(len(maps)) {
@@ -209,7 +211,7 @@ func (u *udfReader) sequence(at, size int64) (udfAddr, error) {
 	u.parts = nil
 	for range le.Uint32(logical[268:]) {
 		if len(maps) < 6 || maps[1] < 6 || int(maps[1]) > len(maps) {
-			return udfAddr{}, failf(Corrupt, "udf: bad partition map")
+			return udfAddr{}, failf(fileformat.Corrupt, "udf: bad partition map")
 		}
 		m := maps[:maps[1]]
 		maps = maps[len(m):]
@@ -225,7 +227,7 @@ func (u *udfReader) partition(m []byte, starts map[uint16]int64) error {
 	start := func(n uint16) (int64, error) {
 		at, ok := starts[n]
 		if !ok {
-			return 0, failf(Corrupt, "udf: no partition %d", n)
+			return 0, failf(fileformat.Corrupt, "udf: no partition %d", n)
 		}
 		return at, nil
 	}
@@ -235,7 +237,7 @@ func (u *udfReader) partition(m []byte, starts map[uint16]int64) error {
 		return err
 	}
 	if m[0] != 2 || len(m) < 64 {
-		return failf(Corrupt, "udf: bad partition map")
+		return failf(fileformat.Corrupt, "udf: bad partition map")
 	}
 	at, err := start(le.Uint16(m[38:]))
 	if err != nil {
@@ -247,7 +249,7 @@ func (u *udfReader) partition(m []byte, starts map[uint16]int64) error {
 		p.vat, err = u.virtualTable(at)
 	case "*UDF Sparable Partition":
 		if p.packet = uint32(le.Uint16(m[40:])); p.packet == 0 {
-			return failf(Corrupt, "udf: bad partition map")
+			return failf(fileformat.Corrupt, "udf: bad partition map")
 		}
 		p.spared = map[uint32]int64{}
 		for i := range min(int(m[42]), 4) {
@@ -268,10 +270,10 @@ func (u *udfReader) partition(m []byte, starts map[uint16]int64) error {
 		}
 		u.parts = u.parts[:n]
 		if err == nil && p.meta == nil {
-			err = failf(Corrupt, "udf: the metadata partition is empty")
+			err = failf(fileformat.Corrupt, "udf: the metadata partition is empty")
 		}
 	default:
-		return failf(Unsupported, "udf: a partition of the kind %q", id)
+		return failf(fileformat.Unsupported, "udf: a partition of the kind %q", id)
 	}
 	u.parts = append(u.parts, p)
 	return err
@@ -320,7 +322,7 @@ func (u *udfReader) virtualTable(start int64) ([]uint32, error) {
 		}
 		return vat, nil
 	}
-	return nil, failf(Truncated, "udf: no virtual allocation table at the end: the image is cut short or the disc was not closed")
+	return nil, failf(fileformat.Truncated, "udf: no virtual allocation table at the end: the image is cut short or the disc was not closed")
 }
 
 func (u *udfReader) sparingTable(into map[uint32]int64, at, size int64) bool {
@@ -351,7 +353,7 @@ func (u *udfReader) fileSet(at udfAddr) (udfAddr, error) {
 		return udfAddr{}, err
 	}
 	if id != udfFileSet {
-		return udfAddr{}, failf(Corrupt, "udf: no file set")
+		return udfAddr{}, failf(fileformat.Corrupt, "udf: no file set")
 	}
 	return udfLong(b[400:]), nil
 }
@@ -367,7 +369,7 @@ func udfLong(b []byte) udfAddr {
 // spans finds size bytes from a block of a partition in the image.
 func (u *udfReader) spans(part uint16, block uint32, size int64) ([]span, error) {
 	if int(part) >= len(u.parts) {
-		return nil, failf(Corrupt, "udf: partition %d of %d", part, len(u.parts))
+		return nil, failf(fileformat.Corrupt, "udf: partition %d of %d", part, len(u.parts))
 	}
 	p := &u.parts[part]
 	var out []span
@@ -382,7 +384,7 @@ func (u *udfReader) spans(part uint16, block uint32, size int64) ([]span, error)
 	case p.vat != nil:
 		for ; size > 0; block, size = block+1, size-u.bs {
 			if int64(block) >= int64(len(p.vat)) {
-				return nil, failf(Corrupt, "udf: block %d of a virtual partition of %d", block, len(p.vat))
+				return nil, failf(fileformat.Corrupt, "udf: block %d of a virtual partition of %d", block, len(p.vat))
 			}
 			add((p.start+int64(p.vat[block]))*u.bs, min(size, u.bs))
 		}
@@ -416,7 +418,7 @@ func (u *udfReader) spans(part uint16, block uint32, size int64) ([]span, error)
 			}
 		}
 		if size > 0 {
-			return nil, failf(Corrupt, "udf: block %d lies past the metadata partition", block)
+			return nil, failf(fileformat.Corrupt, "udf: block %d lies past the metadata partition", block)
 		}
 	default:
 		add((p.start+int64(block))*u.bs, size)
@@ -455,7 +457,7 @@ func (u *udfReader) entry(a udfAddr) (*udfEntry, error) {
 			break
 		}
 		if hops > 1000 {
-			return nil, failf(Corrupt, "udf: file entries go in a circle")
+			return nil, failf(fileformat.Corrupt, "udf: file entries go in a circle")
 		}
 		a = udfLong(next[36:])
 	}
@@ -474,10 +476,10 @@ func (u *udfReader) entry(a udfAddr) (*udfEntry, error) {
 		e.hasStreams = e.streams.size > 0
 		ea, ad = int64(le.Uint32(b[208:])), int64(le.Uint32(b[212:]))
 	default:
-		return nil, failf(Corrupt, "udf: no file entry at %d", at)
+		return nil, failf(fileformat.Corrupt, "udf: no file entry at %d", at)
 	}
 	if e.size < 0 || ea+ad > u.bs-head {
-		return nil, failf(Corrupt, "udf: bad file entry at %d", at)
+		return nil, failf(fileformat.Corrupt, "udf: bad file entry at %d", at)
 	}
 	if e.flags&7 == 3 { // the content sits in the entry
 		e.spans = []span{{at + head + ea, min(e.size, ad)}}
@@ -494,12 +496,12 @@ func (u *udfReader) extents(e *udfEntry, d []byte, part uint16) error {
 	le := binary.LittleEndian
 	step := map[uint16]int{0: 8, 1: 16, 2: 20}[e.flags&7]
 	if step == 0 {
-		return failf(Corrupt, "udf: bad file entry at %d", e.at)
+		return failf(fileformat.Corrupt, "udf: bad file entry at %d", e.at)
 	}
 	left := e.size
 	for n := 0; len(d) >= step && left > 0; n++ {
 		if n > udfMaxExtents || len(e.spans) > udfMaxExtents {
-			return failf(Limit, "udf: a file in more than %d pieces", udfMaxExtents)
+			return failf(fileformat.Limit, "udf: a file in more than %d pieces", udfMaxExtents)
 		}
 		x := d[:step]
 		d = d[step:]
@@ -525,7 +527,7 @@ func (u *udfReader) extents(e *udfEntry, d []byte, part uint16) error {
 				return err
 			}
 			if id != udfMoreExtent || int64(le.Uint32(b[20:])) > u.bs-24 {
-				return failf(Corrupt, "udf: bad extent list")
+				return failf(fileformat.Corrupt, "udf: bad extent list")
 			}
 			d = b[24 : 24+le.Uint32(b[20:])]
 			continue
@@ -560,7 +562,7 @@ func (u *udfReader) content(e *udfEntry) io.Reader {
 		}
 	}
 	if e.short {
-		parts = append(parts, errReader{failf(Corrupt, "udf: the file has fewer blocks than its size")})
+		parts = append(parts, errReader{failf(fileformat.Corrupt, "udf: the file has fewer blocks than its size")})
 	}
 	return io.MultiReader(parts...)
 }
@@ -621,7 +623,7 @@ func udfName(b []byte) string {
 func (u *udfReader) udfDir(d *udfEntry, prefix string, depth int) error {
 	where := "/" + strings.TrimRight(prefix, "/:")
 	if depth > isoMaxDepth || d.size > isoMaxDir || u.inside[d.at] {
-		return failf(Corrupt, "udf: %s: directories nest in a loop, too deep or too large", where)
+		return failf(fileformat.Corrupt, "udf: %s: directories nest in a loop, too deep or too large", where)
 	}
 	u.inside[d.at] = true
 	defer delete(u.inside, d.at)
@@ -637,7 +639,7 @@ func (u *udfReader) udfDir(d *udfEntry, prefix string, depth int) error {
 		nameLen, use := int(b[19]), int(le.Uint16(b[36:]))
 		n := (38 + use + nameLen + 3) &^ 3
 		if le.Uint16(b) != udfFileID || 38+use+nameLen > len(b) || !udfTag(b[:min(n, len(b))]) {
-			return failf(Corrupt, "udf: %s: bad directory record", where)
+			return failf(fileformat.Corrupt, "udf: %s: bad directory record", where)
 		}
 		id := b[:38+use+nameLen]
 		b = b[min(n, len(b)):]

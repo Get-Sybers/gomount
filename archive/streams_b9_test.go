@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // The fixtures are ncompress 5.0's own output:
@@ -139,7 +141,7 @@ func TestNineBitsLost(t *testing.T) {
 		}
 	}
 	got, err := readZ(t, z)
-	if OutcomeOf(err) != Corrupt {
+	if OutcomeOf(err) != fileformat.Corrupt {
 		t.Errorf("read %d bytes with %v, want them to end as corrupt", len(got), err)
 	}
 	if len(got) < 32000 || !bytes.HasPrefix(zeros[:33300], got) {
@@ -183,7 +185,7 @@ func TestNineBitsNeverGuesses(t *testing.T) {
 					read[writer]++
 				case err == nil:
 					t.Errorf("%s by %s: %d bytes read as %d others with no error", kind.name, writer, n, len(got))
-				case OutcomeOf(err) != Corrupt || errors.Is(err, errNineDamage) || !bytes.HasPrefix(in, got):
+				case OutcomeOf(err) != fileformat.Corrupt || errors.Is(err, errNineDamage) || !bytes.HasPrefix(in, got):
 					t.Errorf("%s by %s: %d bytes: %d read, then %v", kind.name, writer, n, len(got), err)
 				}
 			}

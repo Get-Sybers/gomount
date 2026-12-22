@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // Type is what a member is.
@@ -28,15 +30,15 @@ const (
 // Member is what an archive records about one entry. Fields a format does not
 // carry stay zero.
 type Member struct {
-	Path       string   // "/"-rooted; a nested archive's members sit under "<its path>!/"
-	StoredName string   // the recorded name, when Path had to depart from it (absolute, "..", NUL, empty)
-	Type       Type     //
-	Size       int64    // declared unpacked size; -1 when the format does not say
-	Format     Format   // the archive that holds the member
-	Nesting    []string // the paths of the nested archives around it, outermost first; nil at the top
-	LinkTarget string   // of a symlink, verbatim; of a hardlink, the other member's Path
-	Nested     Format   // set when the member is an archive itself
-	Outcome    Outcome  // why its bytes do not read, as far as its header and head tell
+	Path       string            // "/"-rooted; a nested archive's members sit under "<its path>!/"
+	StoredName string            // the recorded name, when Path had to depart from it (absolute, "..", NUL, empty)
+	Type       Type              //
+	Size       int64             // declared unpacked size; -1 when the format does not say
+	Format     fileformat.Format // the archive that holds the member
+	Nesting    []string          // the paths of the nested archives around it, outermost first; nil at the top
+	LinkTarget string            // of a symlink, verbatim; of a hardlink, the other member's Path
+	Nested     fileformat.Format // set when the member is an archive itself
+	Outcome    fileformat.Kind   // why its bytes do not read, as far as its header and head tell
 	Detail     string
 
 	Mode                       uint32 // permission bits
@@ -78,7 +80,7 @@ func (s source) reader() *io.SectionReader { return io.NewSectionReader(s.ra, 0,
 // NestedArchive is one archive found inside another.
 type NestedArchive struct {
 	Path    string
-	Format  Format
+	Format  fileformat.Format
 	Members int // its own members, not those of archives inside it
 }
 
@@ -87,19 +89,19 @@ const maxProblems = 1000
 
 // Report is what one walk found.
 type Report struct {
-	Format   Format
+	Format   fileformat.Format
 	Volumes  []string // the files read, when the archive is a set of them
 	Members  int      // nested ones included
 	Files    int      // the regular files among them
 	Bytes    int64    // the sizes those files declare
 	Nested   []NestedArchive
 	Problems []Problem // the first maxProblems
-	Outcomes map[Outcome]int
+	Outcomes map[fileformat.Kind]int
 }
 
 func (r *Report) add(p Problem) {
 	if r.Outcomes == nil {
-		r.Outcomes = map[Outcome]int{}
+		r.Outcomes = map[fileformat.Kind]int{}
 	}
 	r.Outcomes[p.Outcome]++
 	if len(r.Problems) < maxProblems {
@@ -126,7 +128,7 @@ func (b *budget) spent() bool { return b.left < 0 }
 
 func (b *budget) charge(n int64) error {
 	if b.left -= n; b.left < 0 {
-		return failf(Limit, "more than %d bytes unpacked", b.limit)
+		return failf(fileformat.Limit, "more than %d bytes unpacked", b.limit)
 	}
 	return nil
 }
@@ -202,7 +204,7 @@ func (a *Archive) walk(visit func(*Item) error, target []int, b *budget) (*Repor
 // archive walks one archive. prefix goes in front of its members' paths;
 // nested is its row in the report, -1 for the outermost. The error ends the
 // whole walk; an archive that does not read is a Problem instead.
-func (w *walker) archive(f Format, src source, prefix string, nesting []string, chain []int, nested int) error {
+func (w *walker) archive(f fileformat.Format, src source, prefix string, nesting []string, chain []int, nested int) error {
 	n := 0
 	var end error // what ended the walk from inside yield
 	err := w.read(f, src, func(e *entry) error {
@@ -237,7 +239,7 @@ func archivePath(prefix string) string {
 
 // problem records err, a spent byte budget only the first time.
 func (w *walker) problem(p Problem, err error) {
-	if w.budget.spent() && OutcomeOf(err) == Limit {
+	if w.budget.spent() && OutcomeOf(err) == fileformat.Limit {
 		if w.budget.reported {
 			return
 		}
@@ -249,27 +251,27 @@ func (w *walker) problem(p Problem, err error) {
 
 // read runs the format's reader. A malformed archive is an error, never a
 // crash: a panic in a decoder is that archive's corruption.
-func (w *walker) read(f Format, src source, yield func(*entry) error) (err error) {
+func (w *walker) read(f fileformat.Format, src source, yield func(*entry) error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if w.inVisit {
 				panic(r)
 			}
-			err = failf(Corrupt, "%s decoder failed: %v", f, r)
+			err = failf(fileformat.Corrupt, "%s decoder failed: %v", f, r)
 		}
 	}()
 	switch f {
-	case Zip:
+	case fileformat.ZIP:
 		return readZip(src, w.budget, yield)
-	case RAR, RAR5:
+	case fileformat.RAR, fileformat.RAR5:
 		return readRAR(src, f, w.budget, yield)
-	case SevenZip:
+	case fileformat.SevenZip:
 		return read7z(src, w.budget, yield)
-	case ISO9660, UDF:
+	case fileformat.ISO9660, fileformat.UDF:
 		return readISO(src, w.budget, yield)
-	case CAB:
+	case fileformat.CAB:
 		return readCAB(src, w.budget, yield)
-	case Tar:
+	case fileformat.Tar:
 		return readTar(src, w.budget, yield)
 	default:
 		return readCompressed(f, src, w.budget, yield)
@@ -278,14 +280,14 @@ func (w *walker) read(f Format, src source, yield func(*entry) error) (err error
 
 // member handles one entry: name it, look at its head, hand it to the
 // visitor, and descend when it is an archive.
-func (w *walker) member(e *entry, f Format, prefix string, nesting []string, chain []int, pos int) error {
+func (w *walker) member(e *entry, f fileformat.Format, prefix string, nesting []string, chain []int, pos int) error {
 	e.chain = append(slices.Clone(chain), pos)
 	wanted, final := w.wants(e.chain)
 	if !wanted {
 		return nil
 	}
 	if w.target == nil && w.rep.Members >= w.a.limits.Members {
-		w.problem(Problem{Path: archivePath(prefix), Format: f, Archive: true}, failf(Limit, "more than %d members", w.a.limits.Members))
+		w.problem(Problem{Path: archivePath(prefix), Format: f, Archive: true}, failf(fileformat.Limit, "more than %d members", w.a.limits.Members))
 		return errStop
 	}
 	w.rep.Members++
@@ -323,9 +325,9 @@ func (w *walker) member(e *entry, f Format, prefix string, nesting []string, cha
 			it.fail(err)
 			break
 		}
-		it.src = bufio.NewReaderSize(&guardedReader{r: r, it: it}, sniffLen)
-		head, _ := it.src.(*bufio.Reader).Peek(sniffLen)
-		it.Nested = Sniff(head)
+		it.src = bufio.NewReaderSize(&guardedReader{r: r, it: it}, fileformat.SniffLen)
+		head, _ := it.src.(*bufio.Reader).Peek(fileformat.SniffLen)
+		it.Nested = fileformat.Sniff(head).Container()
 	}
 	if it.Nested == "" {
 		err := w.call(it)
@@ -361,11 +363,11 @@ func (w *walker) member(e *entry, f Format, prefix string, nesting []string, cha
 		return errStop
 	}
 	if len(nesting) >= w.a.limits.Depth {
-		w.problem(Problem{Path: e.Path, Format: it.Nested, Archive: true}, failf(Limit, "nested more than %d deep", w.a.limits.Depth))
+		w.problem(Problem{Path: e.Path, Format: it.Nested, Archive: true}, failf(fileformat.Limit, "nested more than %d deep", w.a.limits.Depth))
 		return nil
 	}
 	inner := it.Nested
-	if t, compressed := tarOf[inner]; compressed && holdsTar(inner, in.ra, in.size) {
+	if t := inner.Tarred(); t != "" && holdsTar(inner, in.ra, in.size) {
 		inner = t
 	}
 	w.rep.Nested = append(w.rep.Nested, NestedArchive{Path: e.Path, Format: inner})
@@ -429,7 +431,7 @@ func (g *guardedReader) Read(p []byte) (n int, err error) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			n, err = 0, failf(Corrupt, "decoder failed: %v", r)
+			n, err = 0, failf(fileformat.Corrupt, "decoder failed: %v", r)
 		}
 		if err != nil {
 			g.err = err

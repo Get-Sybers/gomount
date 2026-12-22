@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // A split zip is one zip cut into x.z01, x.z02 … and x.zip, whose directory
@@ -143,7 +145,7 @@ func joinZip(src source) (whole source, missing error, done func(), err error) {
 		}
 	}
 	if src.dir == nil {
-		return src, nil, done, failf(Unsupported, "zip: one part of a split archive, inside another archive")
+		return src, nil, done, failf(fileformat.Unsupported, "zip: one part of a split archive, inside another archive")
 	}
 	last, err := src.dir.open(zipPartName(src.name, 0))
 	if err != nil {
@@ -153,9 +155,9 @@ func joinZip(src source) (whole source, missing error, done func(), err error) {
 	if !ok || end.disk == 0 || end.disk > 999 {
 		_ = last.Close()
 		if ok && end.disk > 0 {
-			return src, nil, done, failf(Limit, "zip: %d parts", end.disk+1)
+			return src, nil, done, failf(fileformat.Limit, "zip: %d parts", end.disk+1)
 		}
-		return src, nil, done, failf(Corrupt, "zip: %s does not end the set", last.name)
+		return src, nil, done, failf(fileformat.Corrupt, "zip: %s does not end the set", last.name)
 	}
 	src.dir.used = nil // listed in the set's order
 	j := &joined{}
@@ -190,10 +192,10 @@ func joinZip(src source) (whole source, missing error, done func(), err error) {
 		return src, missing, done, err
 	}
 	if int64(end.dirDisk) >= int64(len(base)) || end.dirAt > uint64(j.size) || end.dirSize > uint64(j.size) {
-		return src, missing, done, failf(Corrupt, "zip: bad end record")
+		return src, missing, done, failf(fileformat.Corrupt, "zip: bad end record")
 	}
 	if end.dirSize > 1<<30 {
-		return src, missing, done, failf(Limit, "zip: a %d byte directory", end.dirSize)
+		return src, missing, done, failf(fileformat.Limit, "zip: a %d byte directory", end.dirSize)
 	}
 	dir := make([]byte, end.dirSize)
 	if _, err := j.ReadAt(dir, base[end.dirDisk]+int64(end.dirAt)); err != nil && len(dir) > 0 {
@@ -216,14 +218,14 @@ func (e *zipEnd) widen(j *joined, base []int64, at int64) error {
 	}
 	disk, off := le.Uint32(loc[4:]), le.Uint64(loc[8:])
 	if int64(disk) >= int64(len(base)) || off > uint64(j.size) {
-		return failf(Corrupt, "zip: bad zip64 locator")
+		return failf(fileformat.Corrupt, "zip: bad zip64 locator")
 	}
 	var b [zip64EndLen]byte
 	if _, err := j.ReadAt(b[:], base[disk]+int64(off)); err != nil {
 		return unexpected(err)
 	}
 	if string(b[:4]) != "PK\x06\x06" {
-		return failf(Corrupt, "zip: bad zip64 end record")
+		return failf(fileformat.Corrupt, "zip: bad zip64 end record")
 	}
 	e.dirDisk, e.entries, e.dirSize, e.dirAt = le.Uint32(b[20:]), le.Uint64(b[32:]), le.Uint64(b[40:]), le.Uint64(b[48:])
 	return nil
@@ -234,7 +236,7 @@ func (e *zipEnd) widen(j *joined, base []int64, at int64) error {
 // lies at at. Every offset goes to the zip64 field.
 func joinedDirectory(dir []byte, base []int64, at int64) ([]byte, error) {
 	le := binary.LittleEndian
-	bad := failf(Corrupt, "zip: bad directory entry")
+	bad := failf(fileformat.Corrupt, "zip: bad directory entry")
 	out := make([]byte, 0, len(dir)+len(dir)/4+128)
 	count := uint64(0)
 	for len(dir) >= 46 && string(dir[:4]) == "PK\x01\x02" {

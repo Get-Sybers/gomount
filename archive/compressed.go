@@ -12,6 +12,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // streamInfo is what a compressed stream says about the file in it: gzip
@@ -22,34 +24,34 @@ type streamInfo struct {
 }
 
 // decompress opens the stream of a compressed file.
-func decompress(f Format, r io.Reader) (io.Reader, streamInfo, error) {
+func decompress(f fileformat.Format, r io.Reader) (io.Reader, streamInfo, error) {
 	var d io.Reader
 	var err error
 	switch f {
-	case Gzip, TarGzip:
+	case fileformat.Gzip, fileformat.TarGzip:
 		return openGzip(r)
-	case Bzip2, TarBzip2:
+	case fileformat.Bzip2, fileformat.TarBzip2:
 		d = bzip2.NewReader(r)
-	case XZ, TarXZ:
+	case fileformat.XZ, fileformat.TarXZ:
 		d, err = openXZ(r)
-	case Zstd, TarZstd:
+	case fileformat.Zstd, fileformat.TarZstd:
 		d, err = openZstd(r)
-	case Lzip, TarLzip:
+	case fileformat.Lzip, fileformat.TarLzip:
 		d = &lzipReader{r: bufio.NewReader(r)}
-	case LZMA, TarLZMA:
+	case fileformat.LZMA, fileformat.TarLZMA:
 		d, err = openLZMAFile(r)
-	case LZ4, TarLZ4:
+	case fileformat.LZ4, fileformat.TarLZ4:
 		d, err = openLZ4(r)
-	case Compress, TarZ:
+	case fileformat.Compress, fileformat.TarZ:
 		d, err = openCompress(r)
 	default:
-		err = failf(Unsupported, "%s: not a compressed stream", f)
+		err = failf(fileformat.Unsupported, "%s: not a compressed stream", f)
 	}
 	return d, streamInfo{}, err
 }
 
 // holdsTar reports whether the compressed file is a tar.
-func holdsTar(f Format, ra io.ReaderAt, size int64) (is bool) {
+func holdsTar(f fileformat.Format, ra io.ReaderAt, size int64) (is bool) {
 	defer func() {
 		if recover() != nil {
 			is = false // the walk meets the same decoder, and reports it
@@ -61,18 +63,18 @@ func holdsTar(f Format, ra io.ReaderAt, size int64) (is bool) {
 	}
 	var head [512]byte
 	n, _ := io.ReadFull(d, head[:])
-	return isTarHeader(head[:n])
+	return fileformat.Sniff(head[:n]) == fileformat.Tar
 }
 
 // readCompressed reads a compressed tar, or the one file of any other
 // compressed stream.
-func readCompressed(f Format, src source, b *budget, yield func(*entry) error) error {
+func readCompressed(f fileformat.Format, src source, b *budget, yield func(*entry) error) error {
 	d, info, err := decompress(f, src.reader())
 	if err != nil {
 		return err
 	}
 	d = b.meter(d)
-	if _, isTar := plainOf(f); isTar {
+	if c := f.Compression(); c != "" && c != f {
 		if err := tarMembers(tar.NewReader(d), yield, func(e *entry, tr io.Reader, _ bool) {
 			e.open = func() (io.Reader, error) { return tr, nil }
 		}); err != nil {
@@ -88,16 +90,6 @@ func readCompressed(f Format, src source, b *budget, yield func(*entry) error) e
 	}
 	return yield(&entry{name: name, Member: Member{Type: File, Size: -1, Mtime: info.mtime},
 		open: func() (io.Reader, error) { return d, nil }})
-}
-
-// plainOf is the compression of a compressed tar.
-func plainOf(f Format) (Format, bool) {
-	for c, t := range tarOf {
-		if t == f {
-			return c, true
-		}
-	}
-	return "", false
 }
 
 // contentName names the file inside a compressed one the way the tools do: by
@@ -146,7 +138,7 @@ func (g *gzipReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		if err := g.zr.Reset(g.br); err != nil {
-			return 0, failf(Corrupt, "gzip: data after the end of the stream")
+			return 0, failf(fileformat.Corrupt, "gzip: data after the end of the stream")
 		}
 		g.zr.Multistream(false)
 	}
@@ -217,12 +209,12 @@ func (z *lzipReader) next() error {
 		return unexpected(err)
 	}
 	if string(h[:4]) != "LZIP" || h[4] != 1 {
-		return failf(Corrupt, "lzip: data after the end of the stream")
+		return failf(fileformat.Corrupt, "lzip: data after the end of the stream")
 	}
 	dict := uint32(1) << (h[5] & 0x1f)
 	dict -= dict / 16 * uint32(h[5]>>5)
 	if dict < 4<<10 || dict > 512<<20 {
-		return failf(Corrupt, "lzip: bad dictionary size")
+		return failf(fileformat.Corrupt, "lzip: bad dictionary size")
 	}
 	props := binary.LittleEndian.AppendUint32([]byte{0x5d}, dict) // lc=3 lp=0 pb=2, always
 	d, err := openLZMA(props, ^uint64(0), z.r)
@@ -241,7 +233,7 @@ func (z *lzipReader) trailer() error {
 		return unexpected(err)
 	}
 	if binary.LittleEndian.Uint32(t[:]) != z.crc || binary.LittleEndian.Uint64(t[4:]) != z.size {
-		return failf(Corrupt, "lzip: checksum error")
+		return failf(fileformat.Corrupt, "lzip: checksum error")
 	}
 	return nil
 }

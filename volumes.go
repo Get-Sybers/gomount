@@ -28,6 +28,7 @@ import (
 	"github.com/Get-Sybers/gomount/ntfsvol"
 	"github.com/Get-Sybers/gomount/partition"
 	"github.com/Get-Sybers/gomount/uac"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // volumeRef is one addressable volume of the resolved stack.
@@ -156,7 +157,7 @@ func resolveVolumes(ra io.ReaderAt, size int64, opts archive.Options) ([]volumeR
 	}
 	vol := volumeRef{Index: 1, Source: archive.FSType, Size: size, FSType: archive.FSType,
 		TypeName: string(a.Format()) + " archive", ra: ra, archive: a}
-	if a.Format() != archive.ISO9660 && a.Format() != archive.UDF {
+	if a.Format() != fileformat.ISO9660 && a.Format() != fileformat.UDF {
 		return []volumeRef{vol}, nil, nil
 	}
 	// An ISO 9660 or UDF image leaves its first 32 KiB to others: it can carry a
@@ -171,7 +172,7 @@ func resolveVolumes(ra io.ReaderAt, size int64, opts archive.Options) ([]volumeR
 	for _, v := range media {
 		recognised = recognised || v.FSType != ""
 	}
-	if recognised && (media[0].Source == "disk" || size-archive.ISOSize(ra) > isoSlack) {
+	if recognised && (media[0].Source == "disk" || size-fileformat.ISOSize(ra) > isoSlack) {
 		return media, vgs, nil
 	}
 	vols := []volumeRef{vol}

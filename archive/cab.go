@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const (
@@ -71,7 +73,7 @@ func readCAB(src source, b *budget, yield func(*entry) error) error {
 		return err
 	}
 	set := []*cabinet{own}
-	alone := failf(Unsupported, "cab: the file goes on in another cabinet of the set")
+	alone := failf(fileformat.Unsupported, "cab: the file goes on in another cabinet of the set")
 	before, after := alone, alone
 	if src.dir != nil && (own.hasPrev || own.hasNext) {
 		var open []*part
@@ -98,7 +100,7 @@ func readCAB(src source, b *budget, yield func(*entry) error) error {
 		e := &entry{name: f.name, exact: true, Member: Member{Type: File, Size: f.size, Mtime: f.mtime}}
 		switch {
 		case f.folder >= len(folders):
-			e.err = failf(Corrupt, "cab: the file names folder %d of %d", f.folder, len(folders))
+			e.err = failf(fileformat.Corrupt, "cab: the file names folder %d of %d", f.folder, len(folders))
 		case folders[f.folder].starts != nil:
 			e.err = folders[f.folder].starts
 		default:
@@ -163,7 +165,7 @@ func cabSet(src source, own *cabinet, open *[]*part) (set []*cabinet, before, af
 			break
 		}
 		if seen[c.name] {
-			before = failf(Corrupt, "cab: the cabinets of the set name each other in a circle")
+			before = failf(fileformat.Corrupt, "cab: the cabinets of the set name each other in a circle")
 			break
 		}
 		seen[c.name] = true
@@ -176,7 +178,7 @@ func cabSet(src source, own *cabinet, open *[]*part) (set []*cabinet, before, af
 		for c.hasNext {
 			n, err := load(c.next)
 			if err == nil && seen[n.name] {
-				err = failf(Corrupt, "cab: the cabinets of the set name each other in a circle")
+				err = failf(fileformat.Corrupt, "cab: the cabinets of the set name each other in a circle")
 			}
 			if err != nil {
 				after = err
@@ -259,7 +261,7 @@ func readCabinet(src source) (*cabinet, error) {
 		return nil, unexpected(err)
 	}
 	if h.Signature != 0x4643534d {
-		return nil, failf(Corrupt, "cab: %s is not a cabinet", src.name)
+		return nil, failf(fileformat.Corrupt, "cab: %s is not a cabinet", src.name)
 	}
 	var reserve struct {
 		Header       uint16
@@ -324,7 +326,7 @@ func readCabinet(src source) (*cabinet, error) {
 		c.files = append(c.files, cabFile{name: name, size: int64(f.Size), off: int64(f.Off), folder: int(f.Folder), mtime: dosTime(f.Date, f.Time)})
 	}
 	if int64(h.Size) > src.size {
-		c.err = failf(Truncated, "cab: the cabinet ends at %d of %d bytes", src.size, h.Size)
+		c.err = failf(fileformat.Truncated, "cab: the cabinet ends at %d of %d bytes", src.size, h.Size)
 	}
 	return c, nil
 }
@@ -339,7 +341,7 @@ func cString(ra io.ReaderAt, off int64) (string, error) {
 	case n < len(b):
 		return "", io.ErrUnexpectedEOF
 	}
-	return "", failf(Corrupt, "cab: a name longer than %d bytes", cabMaxNameSize)
+	return "", failf(fileformat.Corrupt, "cab: a name longer than %d bytes", cabMaxNameSize)
 }
 
 // latin1 reads a name in the writer's code page, which the cabinet does not
@@ -406,11 +408,11 @@ func (s *cabStream) start() io.Reader {
 				return nil, err
 			}
 			if len(b) < 2 || b[0] != 'C' || b[1] != 'K' {
-				return nil, failf(Corrupt, "cab: bad MSZIP block")
+				return nil, failf(fileformat.Corrupt, "cab: bad MSZIP block")
 			}
 			out := make([]byte, size)
 			if _, err := io.ReadFull(flate.NewReaderDict(bytes.NewReader(b[2:]), dict), out); err != nil {
-				return nil, failf(Corrupt, "cab: MSZIP: %v", err)
+				return nil, failf(fileformat.Corrupt, "cab: MSZIP: %v", err)
 			}
 			dict = out
 			return out, nil
@@ -418,7 +420,7 @@ func (s *cabStream) start() io.Reader {
 	case 3:
 		window := s.folder.method >> 8 & 0x1f
 		if window < 15 || window > 21 {
-			return errReader{failf(Corrupt, "cab: a 2^%d LZX window", window)}
+			return errReader{failf(fileformat.Corrupt, "cab: a 2^%d LZX window", window)}
 		}
 		z := newLZX(uint(window))
 		return &blockReader{next: func() ([]byte, error) {
@@ -431,7 +433,7 @@ func (s *cabStream) start() io.Reader {
 	case 2:
 		window := s.folder.method >> 8 & 0x1f
 		if window < 10 || window > 21 {
-			return errReader{failf(Corrupt, "cab: a 2^%d Quantum window", window)}
+			return errReader{failf(fileformat.Corrupt, "cab: a 2^%d Quantum window", window)}
 		}
 		q := newQuantum(uint(window))
 		return &blockReader{next: func() ([]byte, error) {
@@ -442,7 +444,7 @@ func (s *cabStream) start() io.Reader {
 			return q.block(b, size)
 		}}
 	}
-	return errReader{failf(Corrupt, "cab: unknown compression %d", s.folder.method&0xf)}
+	return errReader{failf(fileformat.Corrupt, "cab: unknown compression %d", s.folder.method&0xf)}
 }
 
 // block reads the next data block and its unpacked size. One split between
@@ -451,15 +453,15 @@ func (s *cabStream) block() ([]byte, int, error) {
 	b, size, err := s.part()
 	for err == nil && size == 0 {
 		if s.piece != len(s.folder.pieces)-1 && s.next != s.folder.pieces[s.piece].blocks {
-			return nil, 0, failf(Corrupt, "cab: a block without a size")
+			return nil, 0, failf(fileformat.Corrupt, "cab: a block without a size")
 		}
 		var more []byte
 		more, size, err = s.part()
 		if isEOF(err) {
-			err = failf(Corrupt, "cab: a block without a size")
+			err = failf(fileformat.Corrupt, "cab: a block without a size")
 		}
 		if b = append(b, more...); len(b) > 1<<20 {
-			return nil, 0, failf(Corrupt, "cab: a block in too many parts")
+			return nil, 0, failf(fileformat.Corrupt, "cab: a block in too many parts")
 		}
 	}
 	return b, size, err
@@ -488,7 +490,7 @@ func (s *cabStream) part() ([]byte, int, error) {
 	}
 	packed, size := int(binary.LittleEndian.Uint16(h[4:])), int(binary.LittleEndian.Uint16(h[6:]))
 	if size > cabBlock {
-		return nil, 0, failf(Corrupt, "cab: a %d byte block", size)
+		return nil, 0, failf(fileformat.Corrupt, "cab: a %d byte block", size)
 	}
 	b := make([]byte, packed)
 	if _, err := p.src.ReadAt(b, s.off+int64(len(h))); err != nil && packed > 0 {
@@ -496,7 +498,7 @@ func (s *cabStream) part() ([]byte, int, error) {
 	}
 	s.off += int64(len(h) + packed)
 	if want := binary.LittleEndian.Uint32(h); want != 0 && cabChecksum(h[4:], cabChecksum(b, 0)) != want {
-		return nil, 0, failf(Corrupt, "cab: checksum error")
+		return nil, 0, failf(fileformat.Corrupt, "cab: checksum error")
 	}
 	return b, size, nil
 }

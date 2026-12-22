@@ -23,7 +23,7 @@ import (
 
 	ewf "github.com/Velocidex/go-ewf/parser"
 
-	"github.com/Get-Sybers/gomount/archive"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // EWF first-segment signatures at byte 0. EVF ("EVF\t\r\n\xff\x00") is EnCase
@@ -228,8 +228,8 @@ func ewfSegments(path string) ([]string, error) {
 
 // Format labels the image container by its content: "e01", "dmg",
 // "sparseimage", "sparsebundle", "encrypted-dmg", "vmdk", "vhdx", "vhd",
-// "qcow2", "vdi", an archive container (archive.Detect: "zip", "rar", "rar5",
-// "7z", "cab", "tar", "gzip", "bzip2", "xz", "zstd", "lzip"), or "raw"
+// "qcow2", "vdi", an archive container by gopinfo's name for it (fileformat.Detect:
+// "zip", "rar", "7z", "tar", "gzip", …), or "raw"
 // (anything else, a mislabelled name included — an uncompressed .dmg with no
 // koly trailer is a raw image).
 func Format(path string) string {
@@ -278,7 +278,7 @@ func Format(path string) string {
 	// ISO 9660 or UDF descriptor sits past the boot area and decides nothing here
 	// (resolveVolumes weighs it against what else the media holds).
 	if statErr == nil {
-		if a := archive.Detect(f, st.Size()); a != "" && a != archive.ISO9660 && a != archive.UDF {
+		if a := fileformat.Detect(f, st.Size()).Container(); a != "" && a != fileformat.ISO9660 && a != fileformat.UDF {
 			return string(a)
 		}
 	}

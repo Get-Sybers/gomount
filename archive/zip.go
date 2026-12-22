@@ -11,6 +11,8 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz/lzma"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // maxDictionary bounds the window a decoder may ask for. 7-Zip's largest
@@ -41,7 +43,7 @@ func readZipMembers(src source, b *budget, yield func(*entry) error) error {
 	zr, err := zip.NewReader(src.ra, src.size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		if errors.Is(err, zip.ErrFormat) && !hasZipDirectory(src) {
-			return failf(Truncated, "zip: no central directory: the archive ends early")
+			return failf(fileformat.Truncated, "zip: no central directory: the archive ends early")
 		}
 		return err
 	}
@@ -123,7 +125,7 @@ func openZipLZMA(r io.Reader) (io.Reader, error) {
 		return nil, err
 	}
 	if binary.LittleEndian.Uint16(h[2:]) != 5 {
-		return nil, failf(Corrupt, "zip: bad LZMA properties")
+		return nil, failf(fileformat.Corrupt, "zip: bad LZMA properties")
 	}
 	var props [5]byte
 	if _, err := io.ReadFull(r, props[:]); err != nil {

@@ -7,6 +7,8 @@ package archive
 // 1 KiB to 2 MiB. In a cabinet the coder starts afresh with every data block;
 // the models and the window go on.
 
+import "github.com/Get-Sybers/gopinfo/fileformat"
+
 type quantum struct {
 	window   []byte
 	pos      int
@@ -40,7 +42,7 @@ var (
 	qLengthBase = [27]int{0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 22, 26, 30, 38, 46, 54, 62, 78, 94, 110, 126, 158, 190, 222, 254}
 	qLengthBits = [27]uint{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0}
 
-	errQuantum = failf(Corrupt, "cab: Quantum data error")
+	errQuantum = failf(fileformat.Corrupt, "cab: Quantum data error")
 )
 
 func newQModel(first, n int) qModel {

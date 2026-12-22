@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // Item is a member during its visit. Its bytes read once, and only until the
@@ -81,12 +83,12 @@ func (it *Item) Content() (int64, io.Reader, error) {
 			return 0, nil, err
 		}
 		if it.w.counted.spent() {
-			it.fail(failf(Limit, "of undeclared length, and too long to count; the first %d bytes are delivered", n))
+			it.fail(failf(fileformat.Limit, "of undeclared length, and too long to count; the first %d bytes are delivered", n))
 			size = n
 		}
 	}
 	if size-n > it.w.budget.left {
-		it.fail(failf(Limit, "%d bytes long: more than the %d left to unpack; the first %d are delivered", size, it.w.budget.left, n))
+		it.fail(failf(fileformat.Limit, "%d bytes long: more than the %d left to unpack; the first %d are delivered", size, it.w.budget.left, n))
 		size = n
 	}
 	if size <= n {
@@ -118,7 +120,7 @@ func (f *framedReader) Read(p []byte) (int, error) {
 	if f.left == 0 {
 		var one [1]byte
 		if n, _ := io.ReadFull(f.it.src, one[:]); n > 0 && !f.short {
-			f.it.fail(failf(Corrupt, "longer than the %d bytes it declares", f.it.Size))
+			f.it.fail(failf(fileformat.Corrupt, "longer than the %d bytes it declares", f.it.Size))
 		}
 		return 0, io.EOF
 	}

@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Get-Sybers/gomount/archive"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // fileEntry is the CLI's view of one volume entry, decoupled from the
@@ -472,7 +472,7 @@ type streamSummary struct {
 	// kind — absent when everything read
 	Format   string                  `json:"format,omitempty"`
 	Members  int                     `json:"members,omitempty"`
-	Outcomes map[archive.Outcome]int `json:"outcomes,omitempty"`
+	Outcomes map[fileformat.Kind]int `json:"outcomes,omitempty"`
 }
 
 func runStream(argv []string) int {

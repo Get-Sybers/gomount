@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // openIn opens a file of a directory the way gomount opens an image.
@@ -64,7 +66,7 @@ func checkSet(t *testing.T, names []string, files map[string][]byte, want map[st
 			dir := dirOf(files)
 			delete(dir, gone)
 			_, rep := walkAll(t, openIn(t, dir, from))
-			if rep.Outcomes[Truncated] == 0 || rep.Outcomes[Truncated] != rep.Count() {
+			if rep.Outcomes[fileformat.Truncated] == 0 || rep.Outcomes[fileformat.Truncated] != rep.Count() {
 				t.Errorf("from %s without %s: outcomes %v (%v)", from, gone, rep.Outcomes, rep.Problems)
 			} else if !strings.Contains(fmt.Sprint(rep.Problems), "goes on in "+gone) {
 				t.Errorf("from %s without %s: %v", from, gone, rep.Problems)
@@ -77,7 +79,7 @@ func checkSet(t *testing.T, names []string, files map[string][]byte, want map[st
 		parts = append(parts, file{n, string(files[n])})
 	}
 	_, rep := walkAll(t, open(t, tarOfFiles(t, parts...), nil))
-	if rep.Outcomes[Unsupported] == 0 {
+	if rep.Outcomes[fileformat.Unsupported] == 0 {
 		t.Errorf("in a tar: outcomes %v (%v)", rep.Outcomes, rep.Problems)
 	}
 }
@@ -261,14 +263,14 @@ func TestSplitZip(t *testing.T) {
 				dir := dirOf(files)
 				delete(dir, gone)
 				_, rep := walkAll(t, openIn(t, dir, "set.zip"))
-				if rep.Outcomes[Truncated] == 0 || !strings.Contains(fmt.Sprint(rep.Problems), gone) {
+				if rep.Outcomes[fileformat.Truncated] == 0 || !strings.Contains(fmt.Sprint(rep.Problems), gone) {
 					t.Errorf("without %s: %v (%v)", gone, rep.Outcomes, rep.Problems)
 				}
 			}
 		})
 	}
 	files := splitZip(data, len(data)/2)
-	if _, rep := walkAll(t, open(t, files["set.z01"], nil)); rep.Outcomes[Unsupported] != 1 {
+	if _, rep := walkAll(t, open(t, files["set.z01"], nil)); rep.Outcomes[fileformat.Unsupported] != 1 {
 		t.Errorf("one part alone: %v", rep.Outcomes)
 	}
 }
@@ -420,7 +422,7 @@ func TestCABSet(t *testing.T) {
 	other[32]++
 	files["disk2.cab"] = other
 	_, rep := walkAll(t, openIn(t, dirOf(files), "disk1.cab"))
-	if rep.Outcomes[Truncated] == 0 {
+	if rep.Outcomes[fileformat.Truncated] == 0 {
 		t.Errorf("a foreign cabinet: %v", rep.Outcomes)
 	}
 	// and one that names itself ends

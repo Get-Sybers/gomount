@@ -21,6 +21,8 @@ import (
 	"bufio"
 	"encoding/binary"
 	"io"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 const (
@@ -94,9 +96,9 @@ func openPPMd(r io.Reader, mem *[]byte) (io.Reader, error) {
 	order, size, restore := v&0xf+1, (v>>4&0xff+1)<<20, int(v>>12)
 	switch {
 	case order < 2 || restore > 2:
-		return nil, failf(Corrupt, "zip: bad PPMd parameters")
+		return nil, failf(fileformat.Corrupt, "zip: bad PPMd parameters")
 	case restore == 2:
-		return nil, failf(Unsupported, "zip: PPMd with a model that freezes, whose revisions disagree on the bytes")
+		return nil, failf(fileformat.Unsupported, "zip: PPMd with a model that freezes, whose revisions disagree on the bytes")
 	}
 	if uint32(len(*mem)) < size {
 		*mem = make([]byte, size)
@@ -127,7 +129,7 @@ func (p *ppmd8) Read(b []byte) (int, error) {
 			p.done = true
 			return i, io.EOF
 		case sym < 0:
-			p.inErr = failf(Corrupt, "zip: PPMd data error")
+			p.inErr = failf(fileformat.Corrupt, "zip: PPMd data error")
 			return i, p.inErr
 		}
 		b[i] = byte(sym)

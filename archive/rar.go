@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/nwaples/rardecode/v2"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // readRAR reads a RAR archive, 1.5 to 7: one file or, from any volume of a
 // set, the whole set. A missing volume cuts the set short there. The volumes
 // of a set inside another archive are not put together.
-func readRAR(src source, f Format, b *budget, yield func(*entry) error) error {
+func readRAR(src source, f fileformat.Format, b *budget, yield func(*entry) error) error {
 	flags := rarFlags(src, f)
 	set := flags.volume && src.dir != nil
 	first := src.name
@@ -23,7 +25,7 @@ func readRAR(src source, f Format, b *budget, yield func(*entry) error) error {
 		}
 	}
 	var old *rar15
-	if f == RAR {
+	if f == fileformat.RAR {
 		old = &rar15{solid: flags.solid}
 		defer old.close()
 		if err := old.scan(src, first, set); err != nil {
@@ -35,8 +37,8 @@ func readRAR(src source, f Format, b *budget, yield func(*entry) error) error {
 	}
 
 	alone := func(err error) error { // what a volume without the others runs into
-		if flags.volume && !set && OutcomeOf(err) != Encrypted {
-			return failf(Unsupported, "rar: one volume of a set, inside another archive: %v", err)
+		if flags.volume && !set && OutcomeOf(err) != fileformat.Encrypted {
+			return failf(fileformat.Unsupported, "rar: one volume of a set, inside another archive: %v", err)
 		}
 		return err
 	}
@@ -90,7 +92,7 @@ func readRAR(src source, f Format, b *budget, yield func(*entry) error) error {
 	}
 }
 
-func rarEntry(h *rardecode.FileHeader, f Format) *entry {
+func rarEntry(h *rardecode.FileHeader, f fileformat.Format) *entry {
 	e := &entry{name: h.Name, Member: Member{
 		Type: File, Size: h.UnPackedSize, Mode: permBits(h.Mode()), LinkTarget: h.LinkTarget,
 		Mtime: rarTime(h.ModificationTime, f), Btime: rarTime(h.CreationTime, f), Atime: rarTime(h.AccessTime, f),
@@ -117,8 +119,8 @@ func rarEntry(h *rardecode.FileHeader, f Format) *entry {
 
 // rarTime reads the RAR 1.5–4.x timestamps as UTC: they are DOS local times
 // with no zone, and the machine reading them is not the one that wrote them.
-func rarTime(t time.Time, f Format) time.Time {
-	if f != RAR || t.IsZero() {
+func rarTime(t time.Time, f fileformat.Format) time.Time {
+	if f != fileformat.RAR || t.IsZero() {
 		return t
 	}
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
@@ -132,10 +134,10 @@ type rarMain struct {
 	numbered bool // the set counts in the name, x.part1.rar, not in the extension
 }
 
-func rarFlags(src source, f Format) rarMain {
+func rarFlags(src source, f fileformat.Format) rarMain {
 	var b [64]byte
 	n, _ := src.ra.ReadAt(b[:], 0)
-	if f == RAR {
+	if f == fileformat.RAR {
 		flags := binary.LittleEndian.Uint16(b[10:])
 		return rarMain{solid: flags&0x0008 != 0, volume: flags&0x0001 != 0, first: flags&0x0100 != 0, numbered: flags&0x0010 != 0}
 	}

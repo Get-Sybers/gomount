@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 // neighbours is the directory an archive lies in, where the other parts of a
@@ -84,7 +86,7 @@ func (n *neighbours) open(name string) (*part, error) {
 	ra, ok := f.(io.ReaderAt)
 	if err != nil || !ok {
 		_ = f.Close()
-		return nil, failf(Unsupported, "%s cannot be read at random", name)
+		return nil, failf(fileformat.Unsupported, "%s cannot be read at random", name)
 	}
 	seen := false
 	for _, u := range n.used {

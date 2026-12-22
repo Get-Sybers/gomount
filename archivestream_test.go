@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/Get-Sybers/gomount/archive"
+	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
 func archiveFixture(name string) string { return filepath.Join("archive", "testdata", name) }
@@ -108,7 +109,7 @@ func TestStreamArchiveTar(t *testing.T) {
 	if fmt.Sprint(names) != want {
 		t.Errorf("names = %v\nwant    %s", names, want)
 	}
-	if sum.Files != 6 || sum.Errors != 1 || sum.Members != 6 || sum.Format != "zip" || sum.Outcomes[archive.Encrypted] != 1 {
+	if sum.Files != 6 || sum.Errors != 1 || sum.Members != 6 || sum.Format != "zip" || sum.Outcomes[fileformat.Encrypted] != 1 {
 		t.Errorf("summary = %+v", sum)
 	}
 	if !strings.Contains(errOut.String(), "/in/locked.rar: encrypted: ") {
@@ -238,7 +239,7 @@ func TestIdentifyArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := doc.Archive
-	if a == nil || a.Format != "zip" || a.Members != 6 || a.Files != 6 || len(a.Nested) != 2 || a.Outcomes[archive.Encrypted] != 1 {
+	if a == nil || a.Format != "zip" || a.Members != 6 || a.Files != 6 || len(a.Nested) != 2 || a.Outcomes[fileformat.Encrypted] != 1 {
 		t.Fatalf("archive = %+v", a)
 	}
 	if n := a.Nested[1]; n.Path != "/in/open.rar" || n.Format != "rar5" || n.Members != 2 {
