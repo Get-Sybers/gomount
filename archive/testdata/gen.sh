@@ -63,6 +63,8 @@ for f in docs/long.txt "$work/tree.tar"; do
   lz4 -q -9c "$f" >"$n.lz4"
   xz --format=lzma -9c "$f" >"$n.lzma"
 done
+seq 100 100 400000 | compress -c -b 9 >"$here/seq.b9.Z"
+head -c 33300 /dev/zero | compress -c -b 9 >"$here/zeros.b9.Z"
 
 ln -s ../hello.txt docs/hello-link
 touch -h -d '2026-01-02T03:04:06Z' docs/hello-link docs .
