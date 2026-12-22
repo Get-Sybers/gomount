@@ -10,6 +10,12 @@ Makefile text eol=lf
 *.gz binary
 *.xz binary
 *.zst binary
+*.bz2 binary
+*.lz binary
+*.zip binary
+*.7z binary
+*.rar binary
+*.cab binary
 *.E01 binary
 *.raw binary
 *.img binary

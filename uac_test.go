@@ -69,7 +69,7 @@ func writeCollection(t *testing.T) string {
 }
 
 func TestIdentifyCollection(t *testing.T) {
-	doc, err := identifyImageFile(writeCollection(t), false)
+	doc, err := identifyImageFile(writeCollection(t), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

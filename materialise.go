@@ -181,7 +181,7 @@ func runMaterialise(argv []string) int {
 
 	sum.Inputs = 1
 	sum.Outputs = []string{*out}
-	fsys, rawFS, ref, closer, err := openVolume(fs.Arg(0), *volume, *lvName)
+	fsys, rawFS, ref, closer, err := openVolume(fs.Arg(0), *volume, *lvName, nil)
 	if err != nil {
 		// the one item failed before a byte was read: partial, like a
 		// dispatcher's failed item, never a silent zero

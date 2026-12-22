@@ -10,9 +10,11 @@ package main
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/Get-Sybers/gomount/archive"
 	"github.com/Get-Sybers/gomount/fsx"
 	"github.com/Get-Sybers/gomount/fsx/apfs"
 	_ "github.com/Get-Sybers/gomount/fsx/ext4"
@@ -55,6 +57,8 @@ type volumeRef struct {
 	// or "meta" (the collector's own output)
 	collection     *uac.Archive
 	collectionPart string
+	// an ordinary archive (archive.Open)
+	archive *archive.Archive
 }
 
 // collectionVolumes peels a UAC collection into its two volumes: the
@@ -127,16 +131,57 @@ func apfsVolumes(container volumeRef) []volumeRef {
 	return out
 }
 
-// resolveVolumes peels the stack over an opened image.
-func resolveVolumes(ra io.ReaderAt, size int64) ([]volumeRef, []*lvm.VG, error) {
-	var vols []volumeRef
-	var pvs []*lvm.PV
+// isoSlack is how much longer than the ISO 9660 image it starts with a file
+// may be and still be that image: mastering tools pad by up to a megabyte or
+// so. Past it the file is a device the image was once written to.
+const isoSlack = 16 << 20
 
+// resolveVolumes peels the stack over an opened image. opts are the archive
+// reader's, for an image that is an ordinary archive.
+func resolveVolumes(ra io.ReaderAt, size int64, opts archive.Options) ([]volumeRef, []*lvm.VG, error) {
 	// A UAC collection is an archive of a host's files, not media: its two
 	// trees are the whole stack (docs/linux §5.2's layer, peeled by content).
 	if _, ok := uac.Detect(ra, size); ok {
 		return collectionVolumes(ra, size)
 	}
+	a, ok := archive.Open(ra, size, opts)
+	if !ok {
+		return resolveMedia(ra, size)
+	}
+	vol := volumeRef{Index: 1, Source: archive.FSType, Size: size, FSType: archive.FSType,
+		TypeName: string(a.Format()) + " archive", ra: ra, archive: a}
+	if a.Format() != archive.ISO9660 {
+		return []volumeRef{vol}, nil, nil
+	}
+	// An ISO 9660 image leaves its first 32 KiB to others: it can carry a
+	// partition table (a hybrid image), and its descriptor outlives it on a
+	// stick that was partitioned again. A whole-disk filesystem outranks it,
+	// and so do the partitions of a file far longer than the image.
+	media, vgs, err := resolveMedia(ra, size)
+	if err != nil {
+		return []volumeRef{vol}, nil, nil //nolint:nilerr // no partition table: an image and nothing else
+	}
+	recognised := false
+	for _, v := range media {
+		recognised = recognised || v.FSType != ""
+	}
+	if recognised && (media[0].Source == "disk" || size-archive.ISOSize(ra) > isoSlack) {
+		return media, vgs, nil
+	}
+	vols := []volumeRef{vol}
+	for _, v := range media {
+		if v.FSType != "" {
+			v.Index = len(vols) + 1
+			vols = append(vols, v)
+		}
+	}
+	return vols, vgs, nil
+}
+
+// resolveMedia peels the stack over disk media.
+func resolveMedia(ra io.ReaderAt, size int64) ([]volumeRef, []*lvm.VG, error) {
+	var vols []volumeRef
+	var pvs []*lvm.PV
 
 	// Superfloppy first, the same reasoning as partition.go's NTFS rule:
 	// a partitionless vfat volume ends in the very 0x55AA an MBR does, so
@@ -256,19 +301,25 @@ func looksNTFS(ra io.ReaderAt, size int64) bool {
 // unchanged), else the Linux volume holding /etc/os-release, else the
 // largest volume with a recognised filesystem.
 func openVolumeFS(imgPath string, volume int, lvName string) (volumeFS, func() error, error) {
-	fsys, _, _, closer, err := openVolume(imgPath, volume, lvName)
+	return openVolumeFSLimited(imgPath, volume, lvName, nil)
+}
+
+// openVolumeFSLimited is openVolumeFS with the archive limits given; nil is
+// the defaults.
+func openVolumeFSLimited(imgPath string, volume int, lvName string, limits *archive.Limits) (volumeFS, func() error, error) {
+	fsys, _, _, closer, err := openVolume(imgPath, volume, lvName, limits)
 	return fsys, closer, err
 }
 
 // openVolume is openVolumeFS plus the selected volume's identity and,
 // for the fsx backends, the raw fsx.FS (nil on NTFS) — what materialise
 // needs to write origin-record manifest rows and stage residue.
-func openVolume(imgPath string, volume int, lvName string) (volumeFS, fsx.FS, volumeRef, func() error, error) {
+func openVolume(imgPath string, volume int, lvName string, limits *archive.Limits) (volumeFS, fsx.FS, volumeRef, func() error, error) {
 	ra, size, closeImage, err := image.OpenImage(imgPath)
 	if err != nil {
 		return nil, nil, volumeRef{}, nil, fmt.Errorf("open image: %w", err)
 	}
-	vols, _, err := resolveVolumes(ra, size)
+	vols, _, err := resolveVolumes(ra, size, archive.Options{Name: filepath.Base(imgPath), Limits: limits})
 	if err != nil {
 		_ = closeImage()
 		return nil, nil, volumeRef{}, nil, err
@@ -336,8 +387,8 @@ func selectVolume(vols []volumeRef, volume int, lvName string) (volumeRef, error
 		}
 		return vols[volume-1], nil
 	}
-	for _, v := range vols { // 0: a UAC collection — the host's files are the volume
-		if v.FSType == uac.FSTypeRoot {
+	for _, v := range vols { // 0: a UAC collection — the host's files are the volume — or an archive
+		if v.FSType == uac.FSTypeRoot || v.FSType == archive.FSType {
 			return v, nil
 		}
 	}
@@ -412,6 +463,9 @@ func openRef(v volumeRef) (volumeFS, fsx.FS, func(), error) {
 		if v.collectionPart == "meta" {
 			fsys = v.collection.Meta()
 		}
+		return fsxFS{fs: fsys}, fsys, nil, nil
+	case archive.FSType:
+		fsys := v.archive.FS()
 		return fsxFS{fs: fsys}, fsys, nil, nil
 	case "apfs":
 		c, err := apfs.OpenContainer(v.ra, v.Size)

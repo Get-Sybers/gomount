@@ -23,10 +23,12 @@ import (
 	"hash"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Get-Sybers/gomount/archive"
 	"github.com/Get-Sybers/gomount/fsx"
 	"github.com/Get-Sybers/gomount/image"
 	"github.com/Get-Sybers/gomount/uac"
@@ -90,7 +92,7 @@ func runTimeline(argv []string) int {
 		return 1
 	}
 	defer func() { _ = closeImage() }()
-	vols, _, err := resolveVolumes(ra, size)
+	vols, _, err := resolveVolumes(ra, size, archive.Options{Name: filepath.Base(fs.Arg(0))})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gomount: %v\n", err)
 		return 1

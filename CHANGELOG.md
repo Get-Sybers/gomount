@@ -6,6 +6,30 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Added
+- **Ordinary archives open as a container** (#28). ZIP outside UAC's layout (EPUB, CBZ, OOXML, ODF,
+  JAR), RAR 1.5–4.x and RAR5, 7z, tar bare or in gzip/bzip2/xz/zstd/lzip, single files in those
+  five, ISO 9660 (Joliet, Rock Ridge) and CAB (MSZIP, LZX) read as one volume of fstype `archive`
+  through every userspace verb, detected by content. `gomount stream <archive>` hands every
+  member's bytes to a scanner with nothing unpacked to disk; an archive inside an archive is opened
+  in turn, its members at `<its path>!/<member>`. New package `archive`; the binary stays static.
+- **What could not be read is told apart.** `encrypted`, `truncated`, `corrupt`, `unsupported` and
+  `limit` are separate outcomes: per member and per archive in `stream --jsonl` (`outcome`,
+  `detail`), counted in `stream`'s stderr summary (`outcomes`, with `format` and `members`), and in
+  `identify`'s new `archive` block. `stream` exits 2 when there is any.
+- **Members without their bytes.** `stream --jsonl` over an archive lists every member of every
+  type with its path, declared size and type, the `format` of the archive holding it and its
+  `nesting`, encrypted members included.
+- **Limits** on `stream` and `identify`: `--max-members` (500,000), `--max-unpacked` (32 GiB) and
+  `--max-depth` (5). A decoder gets at most 256 MiB of window.
+
+### Changed
+- `identify` names more containers in `image.format` (`rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
+  `lzip`, `cab`), and an archive that is no UAC collection is now a volume, where it was "no
+  volumes found on image" or a raw image.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added
@@ -148,7 +172,8 @@ this and the earlier tags.
 
 ## [0.1.0] - 2026-09-28
 
-[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Get-Sybers/gomount/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Get-Sybers/gomount/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Get-Sybers/gomount/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Get-Sybers/gomount/compare/v0.3.0...v0.3.1
