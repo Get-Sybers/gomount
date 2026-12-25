@@ -3,7 +3,7 @@
 ## Supported versions
 
 | Version | Supported |
-|:---|:---|
+| :--- | :--- |
 | The latest release tag and `main` | Best effort |
 | Any earlier release | No. Fixes land on `main` and ship in the next release; there is no backporting |
 

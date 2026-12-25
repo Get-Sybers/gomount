@@ -7,17 +7,35 @@ All notable changes are documented here, following
 ## [Unreleased]
 
 ### Added
+
 - More files of ncompress `-b 9` read: a small gzip or PNG whose own checksums hold for exactly one
   reading, and a small XML property list that decodes in exactly one, by gopinfo's `plist`. It helps
   gzip up to some 4 KiB and PNG up to some 1 KiB; larger ones have too many readings to try.
 
 ### Changed
+
 - The work one `-b 9` file may cause has a ceiling, some fifteen seconds' worth, whatever its size.
 - Dependency: `github.com/Get-Sybers/gopinfo` v0.5.0 to v0.5.1.
+- **CI is a caller of BalrogsGate.** `.github/workflows/ci.yml` calls BalrogsGate's reusable
+  workflows at a pinned release: the lint and docs tiers, the Go gate (structure, gofmt, vet, tidy,
+  golangci-lint, build and test on two platforms, the `go generate` check, govulncheck),
+  the verdict behind `all_green` and the release of a
+  raised version. The release job reads the newest version section of this file, so
+  `scripts/release.sh` is gone. `make conform` stays as the gate on a developer's
+  machine. The configuration the lint and docs tiers read is new under `.github/`.
+
+### Security
+
+- **The `go` directive is 1.27.5.** Go 1.27.1's standard library carries seven vulnerabilities that
+  this module reaches, in `net/http`, its HTTP/2 code and `encoding/json` (GO-2026-6603,
+  GO-2026-6611, GO-2026-6613, GO-2026-6617, GO-2026-6859, GO-2026-7038 and GO-2026-7052). Go 1.27.5
+  has every fix. The vulnerability job that was here ran on the newest Go whatever `go.mod` named,
+  so it never saw this. BalrogsGate's Go gate checks with the Go that `go.mod` names.
 
 ## [0.5.0] - 2026-12-22
 
 ### Added
+
 - **Ordinary archives open as a container** (#28), as one volume of fstype `archive` through every
   userspace verb, detected by content and never by name. `gomount stream <archive>` hands every
   member's bytes to a scanner with nothing unpacked to disk. Read are:
@@ -61,6 +79,7 @@ All notable changes are documented here, following
   this file that has no tag yet gets its tag and its GitHub release (`scripts/release.sh`).
 
 ### Changed
+
 - An archive that is no UAC collection is a volume, where `stream` and the read verbs refused it with
   "no volumes found on image" and `identify` listed none. A UAC collection reads as before.
 - `identify` names more containers in `image.format`: `rar`, `rar5`, `7z`, `bzip2`, `xz`, `zstd`,
@@ -75,18 +94,21 @@ All notable changes are documented here, following
 ## [0.4.1] - 2026-12-16
 
 ### Added
+
 - **MIT licence.** `LICENSE` (MIT, Copyright (c) 2026 Get-Sybers), a licence section in the README
   and `THIRD_PARTY_NOTICES.md`, which reproduces the licences of VMkatz (MIT), Apple's lzfse
   (BSD-3-Clause) and Homebrew's test fixtures (BSD-2-Clause). The `structlint` warning for a
   missing `LICENSE` clears.
 
 ### Changed
+
 - Dependencies: `github.com/Get-Sybers/gopinfo` v0.2.1 to v0.3.0 and `github.com/hanwen/go-fuse/v2`
   v2.11.0 to v2.12.1.
 
 ## [0.4.0] - 2026-10-19
 
 ### Added
+
 - **Evidence-asset identity in the manifest and `identify`.** gomount already
   read, but dropped, several disk/volume/image identifiers; they now surface so
   a downstream row can be keyed to a resolved asset (the producer half of a
@@ -111,6 +133,7 @@ All notable changes are documented here, following
 ## [0.3.1] - 2026-10-15
 
 ### Fixed
+
 - **A hard link to a symlink is that symlink.** On a merged-usr host
   `/usr/lib/systemd/system/x.service` and `/lib/systemd/system/x.service`
   are one symlink inode; GNU tar stores the first and links the second, so a
@@ -124,6 +147,7 @@ All notable changes are documented here, following
 ## [0.3.0] - 2026-10-15
 
 ### Fixed
+
 - **Fedora/RHEL volume groups assemble.** The LVM2 metadata text parser
   honours the two escapes LVM writes inside quoted strings (`\"` and `\\`),
   so a VG whose `description` carries an escaped `--config` argument — every
@@ -136,6 +160,7 @@ All notable changes are documented here, following
   root volume missing.
 
 ### Added
+
 - **UAC collections read as images.** The archive the Unix-like Artifacts
   Collector ([tclahr/uac](https://github.com/tclahr/uac)) writes —
   `uac-<host>-<os>-<ts>.tar.gz`, `.tar` or `.zip` — is detected by content
@@ -191,6 +216,7 @@ All notable changes are documented here, following
   security policy and a pull-request template.
 
 ### Changed
+
 - The findings the new lint gate surfaced, none of which changes behaviour:
   `errors.Is` for the `io.EOF` comparisons and `errors.As` for the
   `*WalkErrors` assertion; deferred and error-path closers explicitly
@@ -200,6 +226,7 @@ All notable changes are documented here, following
   wrapping closures; test fixtures built with `slices.Concat`.
 
 ### Removed
+
 - Dead code the gate's `unused` check found: the HFS+ `xattr.size`,
   `xattr.readerAt`, `bytesReaderAt`, `btree.first` and `FS.readAt` helpers,
   the `treeNode` type of the HFS+ test builder, the unused VHDX `head`

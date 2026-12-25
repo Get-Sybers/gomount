@@ -14,7 +14,7 @@ The galaxy namespace is `get_sybers` (underscore — the one place the organisat
 hyphen). Every collection lives in the native layout under one tree in the repository, and resolves
 from there:
 
-```
+```text
 <repo>/ansible_collections/get_sybers/<name>/
 ```
 
@@ -26,7 +26,7 @@ agree: one fully-qualified name, no second spelling.
 ## 2. Collection must-haves
 
 | File | Rule |
-|---|---|
+| --- | --- |
 | `galaxy.yml` | each dependency bounded `>=x.y.z,<next-major`; `license` matches the repo `LICENSE` |
 | `meta/runtime.yml` | one `requires_ansible` floor, agreeing with every role's `min_ansible_version` |
 | `requirements.yml` | the single source of pinned versions — every dependency an exact `X.Y.Z`, never a range, `:latest`, or a branch |

@@ -2,8 +2,9 @@
 #
 # The standard Go target set (go-standards.md §13): build test vet fmt
 # fmt-check tidy generate conform upgrade, plus lint structlint vuln
-# (build-and-test.md §2.2). `make conform` is the gate CI runs
-# (scripts/go-conform.sh); fmt writes, fmt-check gates.
+# (build-and-test.md §2.2). `make conform` is the gate on a developer's machine
+# (scripts/go-conform.sh); CI runs the same checks through BalrogsGate's Go
+# gate. fmt writes, fmt-check gates.
 GO ?= go
 
 # the one command this module builds
@@ -51,8 +52,8 @@ conform: ## the gate (go-standards.md §12): gofmt, vet, build, test, tidy, tags
 structlint: ## the structural lint and the must-have files (go-standards.md §1–§3, §6, §7, §11, §13)
 	@scripts/structlint.sh
 
-lint: ## golangci-lint with .golangci.yml — install the version .github/workflows/ci.yml pins
-	@command -v golangci-lint >/dev/null 2>&1 || { echo "golangci-lint is not installed: see https://golangci-lint.run/docs/welcome/install/ (CI pins $$(sed -n 's/^ *GOLANGCI_LINT_VERSION: *//p' .github/workflows/ci.yml))"; exit 1; }
+lint: ## golangci-lint with .golangci.yml — install the version .github/.pre-commit-config.yaml pins
+	@command -v golangci-lint >/dev/null 2>&1 || { echo "golangci-lint is not installed: see https://golangci-lint.run/docs/welcome/install/ (CI pins $$(sed -n '/golangci\/golangci-lint$$/{n;s/^ *rev: *//p;}' .github/.pre-commit-config.yaml))"; exit 1; }
 	golangci-lint config verify
 	golangci-lint run ./...
 

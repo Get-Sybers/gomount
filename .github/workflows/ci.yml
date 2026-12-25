@@ -1,153 +1,148 @@
+---
+# CI: a thin caller of BalrogsGate's reusable workflows, pinned to an exact
+# release. Every check reads its configuration from a file in this repository
+# (.golangci.yml, .shellcheckrc, .editorconfig and the files in .github/), so a
+# linter change is a reviewed diff here.
+#
+# Order: `changes`, `lint` and `docs` run first; `go` runs only after lint and
+# docs pass, unless `changes` said that nothing it depends on changed;
+# `verdict` holds every job to what the plan asked of it; `all_green`, the one
+# status check the ruleset requires, passes on that verdict.
+# After a merge, `release` tags and releases the version CHANGELOG.md names,
+# unless its tag is there.
+# Raise the BalrogsGate tag in every `uses:` line together.
 name: CI
 
-# The pull-request gate of build-and-test.md (DX_DFIR, docs/reference): the
-# common lint gate, the Go gate and `all_green`, the one status check a branch
-# ruleset requires. Thin by design: every check reads its configuration from a
-# file in this repository (.golangci.yml, .shellcheckrc, .editorconfig,
-# Makefile, scripts/), so a linter change is a reviewed diff here, never an
-# edit to CI. The reusable workflows the standard places in get-sybers/.github
-# do not exist yet; this file is the same gate written out, and becomes a thin
-# caller of them when they do.
-#
-# No Python: every linter is a Go module (installed checksum-verified through
-# the module proxy) or the runner's own shellcheck.
-
 on:
-  # a pull request is the unit of review and carries the required check;
-  # main gets post-merge coverage; a branch without a pull request runs on
-  # demand. (push on every branch beside pull_request would run each commit
-  # twice, in two concurrency groups that cannot cancel each other.)
   pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
   push:
-    branches: [main]
+    branches:
+      - main
+  merge_group:
   workflow_dispatch:
   schedule:
-    # weekly, on an unchanged tree: govulncheck against the current database
-    # and the toolchain as it stands today (build-and-test.md §6)
+    # Weekly, on an unchanged tree: govulncheck against the current database
+    # and the toolchain as it stands today.
     - cron: "37 5 * * 1"
 
 permissions:
-  contents: read
+  contents: none
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  # the tool versions this gate pins, in one place; the `uses:` lines below
-  # carry their own SHA pins and Dependabot raises those
-  GOLANGCI_LINT_VERSION: v2.14.0
-  ACTIONLINT_VERSION: v1.7.12
-  SHFMT_VERSION: v3.14.1
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@v0.2.0
+    permissions:
+      contents: read
+    with:
+      # Every input of build and test. With paths set, the plan fails on a
+      # tracked file that neither list places and that is not documentation.
+      # materialise-sets.yml is the set catalogue materialise.go embeds (`//go:embed`).
+      paths: |
+        *.go
+        go.mod
+        go.sum
+        .golangci.yml
+        .github/.pre-commit-config.yaml
+        *testdata/*
+        materialise-sets.yml
+      # What the Go gate does not depend on: configuration the lint tier reads
+      # on every event, and the local tools. `make conform` and the scripts
+      # behind it are for a developer's machine; the lint tier checks their
+      # style, and no CI job runs them.
+      # contract.yml is the contract DX_DFIR drives the tool by; no Go file reads it.
+      # test/*.sh are the two integration scripts for a host with mkntfs and /dev/fuse.
+      not-needed: |
+        .editorconfig
+        .gitattributes
+        .gitignore
+        .shellcheckrc
+        .github/.gitleaks.toml
+        .github/.yamllint
+        .github/dependabot.yml
+        .github/pinact.yaml
+        .github/zizmor.yml
+        Makefile
+        scripts/*
+        contract.yml
+        test/mount-test.sh
+        test/userspace-test.sh
+
   lint:
-    name: lint
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@v0.2.0
+    permissions:
+      contents: read
+    with:
+      must-have: >-
+        .golangci.yml Makefile .shellcheckrc .github/pull_request_template.md
+        .github/pinact.yaml .github/zizmor.yml
+      # The docs tier runs markdownlint-cli2, and the Go gate runs
+      # golangci-lint itself at the hook's pin.
+      skip-hooks: no-commit-to-branch,markdownlint-cli2,golangci-lint-config-verify,golangci-lint-fmt,golangci-lint-full
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false # only tools are built here, not the module
-
-      - name: Install the pinned linters (Go modules, checksum-verified)
-        run: |
-          go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
-          go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
-
-      - name: Workflow syntax, expressions and run-scripts (actionlint + shellcheck)
-        run: actionlint
-
-      - name: Shell scripts (shfmt from .editorconfig, shellcheck from .shellcheckrc)
-        run: |
-          shfmt -d scripts
-          shellcheck scripts/*.sh
-
-      - name: Structure (must-have files, CHANGELOG Unreleased) and the structural lint
-        run: make structlint
-
-      - name: Pull request title is a Conventional Commit (it becomes the squash commit)
-        if: github.event_name == 'pull_request'
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          if ! printf '%s\n' "$TITLE" | grep -Eq '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]+\))?!?: .+'; then
-            echo "::error::the pull request title must read 'type(scope): summary' — build, chore, ci, docs, feat, fix, perf, refactor, revert, style or test"
-            exit 1
-          fi
+  docs:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@v0.2.0
+    permissions:
+      contents: read
 
   go:
-    name: go (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    needs:
+      - changes
+      - lint
+      - docs
+    # Runs unless the plan said in so many words that it is not needed.
+    if: needs.changes.outputs.run != 'false'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@v0.2.0
+    permissions:
+      contents: read
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Conform (gofmt, vet, build, test, tidy, cross-compile, generate drift, structlint)
-        run: make conform
-
-      - name: golangci-lint (.golangci.yml, config verified)
-        if: matrix.os == 'ubuntu-24.04'
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-
-  vuln:
-    name: govulncheck
-    runs-on: ubuntu-24.04
-    steps:
-      # the action checks the repository out itself; govulncheck stays at
-      # @latest on purpose — a vulnerability checker's value is the freshness
-      # of its database (build-and-test.md §8)
-      - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
-        with:
-          go-version-file: go.mod
-          go-package: ./...
+  verdict:
+    if: ${{ always() }}
+    needs:
+      - changes
+      - lint
+      - docs
+      - go
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@v0.2.0
+    permissions:
+      contents: none
+    with:
+      results: ${{ toJSON(needs) }}
+      # Only a plan that said `false` lets the gate off.
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'go' || '' }}
 
   all_green:
     name: all_green
-    if: always()
-    needs: [lint, go, vuln]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Every required job succeeded
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          printf '%s\n' "$RESULTS"
-          if printf '%s\n' "$RESULTS" | grep -Eq '"result": *"(failure|cancelled|skipped)"'; then
-            echo "::error::a required job failed, was cancelled or was skipped"
-            exit 1
-          fi
-
-  release:
-    name: release
-    # after a merge, and only once every check has passed on it; does nothing
-    # while the version at the top of CHANGELOG.md has its tag
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: all_green
+    if: ${{ always() }}
+    needs:
+      - verdict
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # the tag and the release
+      contents: none
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Tag and release a new version
+      - name: The verdict passed
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/release.sh
+          VERDICT: ${{ needs.verdict.result }}
+        run: test "$VERDICT" = success
+
+  # After a merge, and only once every check has passed on it. Adding a
+  # "## [X.Y.Z] - date" section to CHANGELOG.md in a pull request is what
+  # makes a release; the job does nothing while that version has its tag.
+  release:
+    needs:
+      - all_green
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@v0.2.0
+    permissions:
+      contents: write

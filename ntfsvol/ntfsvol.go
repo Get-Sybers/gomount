@@ -8,8 +8,7 @@
 // is the partition's byte span (partSize) — for a superfloppy that is the whole
 // file. The BPB "total sectors" field is NOT that length: NTFS records one
 // sector fewer than the volume holds, because the final sector carries the
-// backup boot sector. ReadNTFSGeometry therefore returns VolumeSize = partSize
-// and surfaces the BPB-derived figure separately as a cross-check.
+// backup boot sector.
 package ntfsvol
 
 import (
@@ -21,7 +20,6 @@ import (
 )
 
 // Geometry is the NTFS volume geometry read from the boot sector.
-//
 // BytesPerSector, SectorsPerCluster, ClusterSize and VolumeSize are the fields
 // the FUSE provider and CLI consume. The remaining fields expose the BPB's own
 // size claim so the caller can log the (normally one-sector) discrepancy.
@@ -39,9 +37,8 @@ type Geometry struct {
 // ReadNTFSGeometry reads the NTFS boot sector at offset in ra and returns the
 // volume geometry. partSize is the partition's byte span (from the partition
 // table, or the whole image for a superfloppy) and becomes VolumeSize, the exact
-// Getattr size for the exported volume.img.
-//
-// It fails if the sector at offset is not a valid NTFS boot sector.
+// Getattr size for the exported volume.img. It fails if the sector at offset is
+// not a valid NTFS boot sector.
 func ReadNTFSGeometry(ra io.ReaderAt, offset, partSize int64) (Geometry, error) {
 	profile := ntfs.NewNTFSProfile()
 	boot := profile.NTFS_BOOT_SECTOR(ra, offset)
@@ -75,9 +72,8 @@ func ReadNTFSGeometry(ra io.ReaderAt, offset, partSize int64) (Geometry, error) 
 	}
 
 	// Expected: partSize == bpbVolumeBytes + one backup-boot-sector. Anything
-	// beyond that one sector is worth noting (truncated image, wrong partSize,
-	// or a resized volume) but does not change VolumeSize — the device length
-	// still governs.
+	// beyond that is worth noting (truncated image, wrong partSize, or a resized
+	// volume) but does not change VolumeSize — the device length still governs.
 	if diff := partSize - bpbVolumeBytes; diff < 0 || diff > bytesPerSector {
 		g.Note = fmt.Sprintf("partSize %d vs BPB volume %d bytes (delta %d, expected +%d for the backup boot sector)",
 			partSize, bpbVolumeBytes, diff, bytesPerSector)

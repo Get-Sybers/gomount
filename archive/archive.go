@@ -12,8 +12,7 @@
 //
 // What cannot be read is never silent. A Problem names the member or archive
 // and one of five outcomes: encrypted, truncated, corrupt, unsupported, or a
-// limit reached. Limits bounds the work an archive can cause: members,
-// unpacked bytes and nesting depth.
+// limit reached. Limits bounds the work an archive can cause.
 //
 // Detection is by content, never by name, and gopinfo's: its package fileformat
 // names the formats and the outcomes. A UAC collection is an archive too;
@@ -41,8 +40,7 @@ var DefaultLimits = Limits{Members: 500_000, Bytes: 32 << 30, Depth: 5}
 type Options struct {
 	Name   string  // the archive's own file name; it names the content of a compressed single file
 	Limits *Limits // nil is DefaultLimits
-	// Dir is the directory the archive lies in, where the other parts of a set
-	// are looked up. Nil: a part is read on its own.
+	// Dir is the archive's directory, searched for a set's other parts; nil reads a part on its own.
 	Dir fs.FS
 }
 

@@ -6,21 +6,13 @@
 //
 // Approach: gomount re-execs *itself* with a raw unshare of
 // CLONE_NEWUSER|CLONE_NEWNS, mapping the caller's uid/gid to 0 inside the new
-// namespaces. It is the pure-Go equivalent of
-//
-//	unshare -U -m -r -- gomount <args…>
-//
-// done via os/exec + syscall.SysProcAttr (Cloneflags + UidMappings/GidMappings)
+// namespaces: the pure-Go equivalent of `unshare -U -m -r -- gomount <args…>`,
 // so it needs no util-linux binary. A new MOUNT namespace is REQUIRED, not
 // optional: mounting FUSE needs CAP_SYS_ADMIN over the *target* mount namespace,
 // and an unprivileged process only holds that for a mount namespace OWNED BY its
 // own user namespace. The re-exec'd child therefore owns both, and its FUSE
 // mounts live in — and only in — that mount namespace (see the visibility note
 // in Ensure).
-//
-// Ensure is a no-op when the process already has what it needs: our own re-exec
-// (an env sentinel marks it), or an environment that already placed us
-// root-in-userns (rootless podman, or an outer `unshare -U -m -r`).
 package userns
 
 import (
