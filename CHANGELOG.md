@@ -6,6 +6,8 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Added
 
 - More files of ncompress `-b 9` read: a small gzip or PNG whose own checksums hold for exactly one
@@ -16,6 +18,7 @@ All notable changes are documented here, following
 
 - The work one `-b 9` file may cause has a ceiling, some fifteen seconds' worth, whatever its size.
 - Dependency: `github.com/Get-Sybers/gopinfo` v0.5.0 to v0.5.1.
+- Dependency: `golang.org/x/sys` v0.48.0 to v0.51.0.
 - **CI is a caller of BalrogsGate.** `.github/workflows/ci.yml` calls BalrogsGate's reusable
   workflows at a pinned release: the lint and docs tiers, the Go gate (structure, gofmt, vet, tidy,
   golangci-lint, build and test on two platforms, the `go generate` check, govulncheck),
@@ -40,6 +43,9 @@ All notable changes are documented here, following
 
 ### Security
 
+- `golang.org/x/text` v0.40.0 to v0.45.0, which fixes CVE-2026-56851 (a denial of service in a
+  profile gomount does not use). GoDFIR-toolz's image scan refuses every image that carries the
+  old one.
 - **The `go` directive is 1.27.5.** Go 1.27.1's standard library carries seven vulnerabilities that
   this module reaches, in `net/http`, its HTTP/2 code and `encoding/json` (GO-2026-6603,
   GO-2026-6611, GO-2026-6613, GO-2026-6617, GO-2026-6859, GO-2026-7038 and GO-2026-7052). Go 1.27.5
@@ -255,7 +261,8 @@ this and the earlier tags.
 
 ## [0.1.0] - 2026-09-28
 
-[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Get-Sybers/gomount/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Get-Sybers/gomount/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Get-Sybers/gomount/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Get-Sybers/gomount/compare/v0.3.1...v0.4.0
