@@ -93,7 +93,7 @@ An **ordinary archive** reads as a volume as well, detected by content like
 everything else (the package is [`archive`](archive)):
 
 | Format | Read | Not read (`unsupported`) |
-|---|---|---|
+| --- | --- | --- |
 | ZIP: EPUB, CBZ, OOXML, ODF, JAR, … | stored, deflate, Deflate64, bzip2, LZMA, PPMd, zstd, xz; split archives (`.z01`, …, `.zip`) | the methods of PKZIP 1 (shrink, reduce, implode), and those for media files |
 | RAR 1.5–4.x and RAR5, CBR | every method from RAR 1.5 to 7, solid too; volume sets (`.part1.rar`, …; `.rar`, `.r00`, …) | |
 | 7z | LZMA, LZMA2, PPMd, bzip2, deflate, Deflate64, zstd, brotli, LZ4, the executable filters; solid too | volume sets (`.7z.001`); the RISC-V filter |
@@ -136,7 +136,7 @@ What cannot be read is reported, never dropped. Every problem carries one of
 five outcomes:
 
 | Outcome | Meaning |
-|---|---|
+| --- | --- |
 | `encrypted` | the member, or the archive's own directory, needs a password |
 | `truncated` | the archive ends early, or a part of its set is missing (a ZIP cut short has lost its directory, so none of its members list) |
 | `corrupt` | its structure or a checksum does not hold |
@@ -172,7 +172,7 @@ lists them as further volumes. A file more than 16 MiB longer than the ISO
 it is. RAR 1.5–4.x and CAB record local times without a zone; they are reported
 as if UTC.
 
-```
+```text
 gomount ls     <image> [path]      list a directory (default: the volume root)
 gomount cat    <image> <path>      write a file's bytes to stdout
 gomount stat   <image> <path>      print one entry's metadata
@@ -277,10 +277,10 @@ go install github.com/Get-Sybers/gomount@latest   # -> $(go env GOPATH)/bin/gomo
 gomount mount --mount-point /mnt/ntfs ./evidence/disk.E01
 ```
 
-```
-gomount mount  [--read-only] [--mount-point PATH] [--volume N] [--work PATH] \
-               [--no-self-unshare] [--foreground] <image>
-gomount umount [--mount-point PATH] [--work PATH]
+```text
+gomount mount   [--read-only] [--mount-point PATH] [--volume N] [--work PATH] \
+                [--no-self-unshare] [--foreground] <image>
+gomount umount  [--mount-point PATH] [--work PATH]
 ```
 
 `--volume` is 1-based; `0` auto-selects the largest NTFS volume (the
@@ -309,7 +309,7 @@ the `mount` verb additionally needs `--device /dev/fuse`.
 ## Exit codes
 
 | Code | Meaning |
-|---|---|
+| --- | --- |
 | 0 | success |
 | 1 | read/stream verbs: usage or fatal error (unknown verb, missing image, unreadable volume, mount failure); `materialise`: nothing pulled (no artefact of the sets on the volume) |
 | 2 | `stream`: finished, but some of it could not be read (stderr says what, the summary's `errors` and `outcomes` how much); `materialise`: config error (usage, unknown `--set`, bad `--select`, unwritable `--out`) |

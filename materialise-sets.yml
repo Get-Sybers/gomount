@@ -1,3 +1,4 @@
+---
 # The artefact-set catalogue for `gomount materialise` — format and matching
 # rules: README.md (a data file, read via go:embed; never edit Go to add an artefact).
 sets:
@@ -7,27 +8,37 @@ sets:
       - '\Windows\System32\config\SOFTWARE'
       - '\Windows\System32\config\SAM'
       - '\Windows\System32\config\SECURITY'
-    siblings: ['.LOG1', '.LOG2']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
 
   amcache:
     primaries:
       - '\Windows\AppCompat\Programs\Amcache.hve'
-    siblings: ['.LOG1', '.LOG2']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
 
   shimcache:
     primaries:
       - '\Windows\System32\config\SYSTEM'
-    siblings: ['.LOG1', '.LOG2']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
 
   ntuser:
     primaries:
       - '\Users\*\NTUSER.DAT'
-    siblings: ['.LOG1', '.LOG2']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
 
   usrclass:
     primaries:
       - '\Users\*\AppData\Local\Microsoft\Windows\UsrClass.dat'
-    siblings: ['.LOG1', '.LOG2']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
 
   srum:
     primaries:
@@ -43,7 +54,9 @@ sets:
   timeline:
     primaries:
       - '\Users\*\AppData\Local\ConnectedDevicesPlatform\*\ActivitiesCache.db'
-    siblings: ['-wal', '-shm']
+    siblings:
+      - '-wal'
+      - '-shm'
 
   # the event logs (goevtx) — the modern channel files and the legacy .evt
   winevt:
@@ -99,7 +112,11 @@ sets:
       - '\Users\*\AppData\Roaming\Microsoft\Windows\Recent\AutomaticDestinations\*'
       - '\Users\*\AppData\Roaming\Microsoft\Windows\Recent\CustomDestinations\*'
       - '\$Recycle.Bin\*\$I*'
-    siblings: ['.LOG1', '.LOG2', '-wal', '-shm']
+    siblings:
+      - '.LOG1'
+      - '.LOG2'
+      - '-wal'
+      - '-shm'
 
   # docs/linux §5.4: the root-filesystem surface the daemon parsers consume
   linux-core:
@@ -172,7 +189,9 @@ sets:
       - 'root/.config/systemd/user/**'
       - 'root/.local/share/Trash/**'
       - '.Trash-*/info/**'
-    siblings: ['-wal', '-shm']
+    siblings:
+      - '-wal'
+      - '-shm'
 
   # the macOS counterpart: what godaemonhunter's parsers read off a Mac's
   # Data volume (or a single HFS+ volume) — identity, accounts, launchd,
@@ -225,7 +244,9 @@ sets:
       - 'Users/*/Library/LaunchAgents/**'
       - 'Users/*/Library/Preferences/com.apple.loginitems.plist'
       - 'Users/*/Library/Application Support/com.apple.backgroundtaskmanagementagent/**'
-    siblings: ['-wal', '-shm']
+    siblings:
+      - '-wal'
+      - '-shm'
 
   # the sealed System volume's side of a modern Mac (macOS 10.15+ splits the
   # OS from the Data volume): the OS version and Apple's own launchd jobs —

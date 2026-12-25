@@ -1,0 +1,6 @@
+# typos — https://github.com/crate-ci/typos (BalrogsGate's docs tier spell-checks
+# the documentation with it). Domain vocabulary only: fix a real misspelling
+# in the text instead of allowing it here.
+
+[default.extend-words]
+odf = "odf" # OpenDocument Format, the ZIP-based office document format

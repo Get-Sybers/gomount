@@ -14,7 +14,7 @@ The repository is a monorepo of modules. Each module has its own `go.mod`, so it
 and its `go` directive are its own and a CGO or heavy dependency never spreads beyond the module
 that needs it.
 
-```
+```text
 <repo>/                         this repository — github.com/Get-Sybers/<repo>
   go.work                       lists every module below
   <module>/                     a Go module — own go.mod, path github.com/Get-Sybers/<repo>/<module>
@@ -80,7 +80,7 @@ Exported identifiers read as a phrase at the call site and never stutter their p
 verb of the work:
 
 | Verb | Means |
-|---|---|
+| --- | --- |
 | `Read` | read the contents of a file or stream |
 | `Load` | load a module, library, table, or rule |
 | `Check` | check a state or status |

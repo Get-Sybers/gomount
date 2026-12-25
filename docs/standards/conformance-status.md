@@ -3,7 +3,7 @@
 Where the monorepo stands against `docs/go-standards.md` and `docs/ansible-standards.md`, and what
 remains. Run the gates yourself:
 
-```
+```text
 make conform      # go-conform + ansible-conform
 make upgrade      # raise everything to the highest allowed versions, then re-conform
 ```
@@ -39,7 +39,7 @@ below; they are resolved in the full ecosystem, not in this library.
 ## Staged for CI (cannot be proven in this environment)
 
 | Item | Why | Gate that runs it |
-|---|---|---|
+| --- | --- | --- |
 | `goyara` build/test | needs CGO + `libyara` (absent here) | `go-conform` builds it where libyara is present |
 | `molecule test` per role | needs `community.docker`; Ansible Galaxy is blocked by org policy (403) here | `ansible-conform` / CI |
 | `contract.yml` schema validation | `jsonschema`/`PyYAML` not installed | `ansible-conform` runs it when present |

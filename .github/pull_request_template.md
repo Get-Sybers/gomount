@@ -6,7 +6,7 @@
 
 ## Checklist
 
-- [ ] `make conform` and `make lint` are green locally (the same gate CI runs)
+- [ ] `make conform` and `make lint` are green locally (the checks CI runs)
 - [ ] `CHANGELOG.md` has an entry under `## [Unreleased]` (Keep a Changelog)
 - [ ] Tests cover the change: table-driven, standard `testing` package, goldens under `testdata/`
 - [ ] No evidence, credentials or generated output is committed

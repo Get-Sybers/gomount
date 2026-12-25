@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # go-conform.sh — the Go conformance gate (go-standards.md §12, §14;
-# build-and-test.md §3.2). One command, exit non-zero on any failure, run by
-# CI and locally as `make conform`.
+# build-and-test.md §3.2). One command, exit non-zero on any failure, run
+# locally as `make conform`. CI runs the same checks through BalrogsGate's Go
+# gate, which this repository's .github/workflows/ci.yml calls.
 #
 # For every module (the go.work modules, or the module at the repository
 # root), in order:
@@ -18,7 +19,7 @@
 # must-have files.
 #
 # golangci-lint (.golangci.yml) and govulncheck are the `lint` and `vuln`
-# targets; CI runs them beside this gate through the official actions.
+# targets; in CI the Go gate runs both.
 #
 # Usage: scripts/go-conform.sh [module-dir ...]   (default: every module)
 # The knobs come from the Makefile, exported: VET_FLAGS TEST_FLAGS BUILD_TAGS
