@@ -28,6 +28,16 @@ All notable changes are documented here, following
   release at least seven days old and the `go` directive to the newest Go, in one signed pull
   request that the gate then judges.
 
+### Fixed
+
+- **`scripts/go-conform.sh` could skip the `go generate` drift check.** It tested for a directive
+  with a pipe that ended in `grep -q`, which under `pipefail` is a race: a module with a directive
+  could be taken for one without. The files are listed first now and the list is tested.
+  `scripts/structlint.sh` reads `go.mod`'s JSON from a here-string for the same reason. shellcheck
+  0.12 reports both, and the weekly pin raise brings that version.
+- `test/mount-test.sh` and `test/userspace-test.sh` no longer close a pipe with `grep -q` either,
+  and compare strings with `==` inside `[[ ]]`: the other two things shellcheck 0.12 reports here.
+
 ### Security
 
 - **The `go` directive is 1.27.5.** Go 1.27.1's standard library carries seven vulnerabilities that
