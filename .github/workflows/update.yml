@@ -1,0 +1,40 @@
+---
+# Weekly pin raise, so that nothing here falls behind: the pre-commit hook
+# revisions move to the newest release at least 7 days old and the `go`
+# directive to the newest Go, in one pull request. Dependabot raises the Go
+# modules and the BalrogsGate release tag.
+#
+# The pull request is opened with a fine-grained personal access token of the
+# repository's owner, kept as a secret of the environment `update-pins`, which
+# only the default branch may use. A pull request that changes this file runs
+# the updaters as it has them and opens nothing.
+name: Update pins
+
+on:
+  schedule:
+    - cron: "15 19 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/update.yml
+
+permissions:
+  contents: none
+
+jobs:
+  update:
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-update.yml@v0.2.0
+    permissions:
+      contents: read
+    with:
+      # The newest Go release, written into go.mod without a toolchain line.
+      command: go get go@latest toolchain@none && go mod tidy
+      files: |
+        go.mod
+        go.sum
+    secrets:
+      # Passed by name: the value is the environment's, and only the job that
+      # opens the pull request receives it.
+      UPDATE_PINS_TOKEN: ${{ secrets.UPDATE_PINS_TOKEN }}
