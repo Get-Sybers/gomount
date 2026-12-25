@@ -75,7 +75,7 @@ while IFS= read -r modfile; do
   fi
 
   modjson=$(cd "$dir" && go mod edit -json 2>/dev/null)
-  if printf '%s\n' "$modjson" | grep -qE '"Path": "(\.|/|[A-Za-z]:\\)'; then
+  if grep -qE '"Path": "(\.|/|[A-Za-z]:\\)' <<<"$modjson"; then
     bad "$modfile: a replace points at a filesystem path — a workspace convenience, never committed (go-standards §2)"
   else
     ok "$modfile: no filesystem replace"

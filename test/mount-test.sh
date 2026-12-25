@@ -184,7 +184,7 @@ mount_phase() {
     if [[ -f "$MNT/$SEED_NAME" ]]; then
       local got
       got="$(cat "$MNT/$SEED_NAME" 2>/dev/null)"
-      if [[ "$got" = "$SEED_TEXT" ]]; then
+      if [[ "$got" == "$SEED_TEXT" ]]; then
         ok "C: read $SEED_NAME through the mount, content matches"
       else
         fail "C: $SEED_NAME content mismatch: '$got' != '$SEED_TEXT'"
@@ -211,12 +211,12 @@ mount_phase() {
   rc=$?
   # give gomount's FUSE server a moment to exit, then reap
   for _ in $(seq 1 50); do
-    awk -v m="$MNT" '$2==m' /proc/mounts | grep -q . || break
+    [[ -n "$(awk -v m="$MNT" '$2==m' /proc/mounts)" ]] || break
     sleep 0.1
   done
   kill "$gm_pid" 2>/dev/null
   wait "$gm_pid" 2>/dev/null
-  if [[ "$rc" -ne 0 ]] || awk -v m="$MNT" '$2==m' /proc/mounts | grep -q .; then
+  if [[ "$rc" -ne 0 || -n "$(awk -v m="$MNT" '$2==m' /proc/mounts)" ]]; then
     fail "unmount did not fully release $MNT"
     cat /tmp/gomount-umount.log >&2
     return 2
@@ -226,7 +226,7 @@ mount_phase() {
   # ---- Assertion D: source image unchanged (read-only proof) ----
   after="$(sha256sum "$IMG" | cut -d' ' -f1)"
   log "sha256(image) after  mount: $after"
-  if [[ "$before" = "$after" ]]; then
+  if [[ "$before" == "$after" ]]; then
     ok "D: source image sha256 UNCHANGED across mount+umount (read-only proven)"
   else
     fail "D: source image sha256 CHANGED — mount was NOT read-only ($before -> $after)"
@@ -238,7 +238,7 @@ mount_phase() {
 # ----------------------------------------------------------------------------- main
 main() {
   # The mount phase re-execs here inside the unshare'd namespace.
-  if [[ "${1:-}" = "--mount-phase" ]]; then
+  if [[ "${1:-}" == "--mount-phase" ]]; then
     mount_phase
     exit $?
   fi

@@ -136,7 +136,7 @@ assert_ls() {
     printf '%s\n' "$out" | sed 's/^/[userspace-test]   /' >&2
     return 1
   fi
-  if printf '%s' "$line" | grep -qw "$SEED_SIZE"; then
+  if grep -qw "$SEED_SIZE" <<<"$line"; then
     ok "A: gomount ls -l lists $SEED_NAME with size $SEED_SIZE  ->  $line"
   else
     fail "A: gomount ls -l line for $SEED_NAME lacks the exact size $SEED_SIZE:  $line"
@@ -152,7 +152,7 @@ assert_cat() {
   fi
   local got
   got="$(sha256sum /tmp/cat.out | cut -d' ' -f1)"
-  if [[ "$got" = "$SEED_SHA" ]]; then
+  if [[ "$got" == "$SEED_SHA" ]]; then
     ok "B: gomount cat $SEED_NAME is byte-identical to the seed (sha256 ${got:0:16}...)"
   else
     fail "B: gomount cat $SEED_NAME sha256 mismatch: got $got, want $SEED_SHA"
@@ -169,7 +169,7 @@ assert_stat() {
     return 1
   fi
   # "sane metadata": the entry's own name AND its exact byte size both present.
-  if printf '%s' "$out" | grep -qF "$SEED_NAME" && printf '%s' "$out" | grep -qw "$SEED_SIZE"; then
+  if grep -qF "$SEED_NAME" <<<"$out" && grep -qw "$SEED_SIZE" <<<"$out"; then
     ok "C: gomount stat $SEED_NAME prints the name and size $SEED_SIZE:"
     printf '%s\n' "$out" | sed 's/^/[userspace-test]   /'
   else
@@ -202,7 +202,7 @@ assert_readonly() {
   local after
   after="$(sha256sum "$IMG" | cut -d' ' -f1)"
   log "sha256(image) after all reads: $after"
-  if [[ "$IMG_BEFORE" = "$after" ]]; then
+  if [[ "$IMG_BEFORE" == "$after" ]]; then
     ok "E: source image sha256 UNCHANGED across ls/cat/stat/stream (read-only proven)"
   else
     fail "E: source image sha256 CHANGED — a read verb wrote to evidence ($IMG_BEFORE -> $after)"
