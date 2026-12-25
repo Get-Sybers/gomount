@@ -80,7 +80,7 @@ repos:
 
   # ----------------------------------------------------------------- Markdown
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.23.3
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         args:
@@ -91,11 +91,11 @@ repos:
   # shellcheck reads .shellcheckrc; shfmt reads the [[shell]] section of
   # .editorconfig. Both only fire on files identified as shell scripts.
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.14.1-1
+    rev: v3.15.0-1
     hooks:
       - id: shfmt
 
@@ -114,11 +114,11 @@ repos:
     hooks:
       - id: actionlint
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.30.1
+    rev: v1.33.1
     hooks:
       - id: zizmor
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.38.2
+    rev: "0.40.0"
     hooks:
       - id: check-dependabot
       - id: check-github-workflows
@@ -136,7 +136,7 @@ repos:
 
   # ------------------------------------------------------------- commit style
   - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.4.0
+    rev: v4.5.0
     hooks:
       - id: conventional-pre-commit
         stages:
@@ -159,7 +159,7 @@ repos:
   # Go gate runs them, and golangci-lint with them, at this pin. CI therefore
   # leaves these three hooks to the gate.
   - repo: https://github.com/golangci/golangci-lint
-    rev: v2.14.0
+    rev: v2.16.0
     hooks:
       - id: golangci-lint-config-verify
       - id: golangci-lint-fmt
