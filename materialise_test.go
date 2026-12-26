@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -268,13 +269,13 @@ func TestMaterialiseSetSiblings(t *testing.T) {
 	set := artefactSet{Primaries: []string{"/SYSTEM"}, Siblings: []string{".LOG1", ".LOG2"}}
 
 	on := newTargetSet()
-	resolveSet(fsys, set, true, on)
+	resolveSet(fsys, set, true, on, noError(t))
 	if got := sortedPaths(on); strings.Join(got, ",") != "/SYSTEM,/SYSTEM.LOG1,/SYSTEM.LOG2" {
 		t.Errorf("resolveSet siblings=on = %v, want SYSTEM + .LOG1 + .LOG2", got)
 	}
 
 	off := newTargetSet()
-	resolveSet(fsys, set, false, off)
+	resolveSet(fsys, set, false, off, noError(t))
 	if got := sortedPaths(off); strings.Join(got, ",") != "/SYSTEM" {
 		t.Errorf("resolveSet siblings=off = %v, want just /SYSTEM", got)
 	}
@@ -288,12 +289,12 @@ func TestMaterialisePrimaryGlob(t *testing.T) {
 	fsys, closer := openMatFS(t, buildMatImage(t))
 	defer closer()
 
-	lit := matchPrimaries(fsys, `$Extend\NTUSER.DAT`)
+	lit := matchPrimaries(fsys, `$Extend\NTUSER.DAT`, noError(t))
 	if len(lit) != 1 || lit[0].Path != "/$Extend/NTUSER.DAT" {
 		t.Errorf("matchPrimaries literal = %v, want one /$Extend/NTUSER.DAT", pathsOf(lit))
 	}
 
-	glob := matchPrimaries(fsys, `$Extend\*`)
+	glob := matchPrimaries(fsys, `$Extend\*`, noError(t))
 	names := map[string]bool{}
 	for _, e := range glob {
 		names[e.Path] = true
@@ -344,6 +345,9 @@ func TestMaterialiseContainmentGuard(t *testing.T) {
 	evil := fileEntry{Path: "/../../evil", Name: "evil"}
 	if _, err := materialiseFile(fsys, evil, out); err == nil {
 		t.Error("materialiseFile accepted an out-of-tree path, want refusal")
+	}
+	if _, err := stageWrite(out, "../evil", strings.NewReader("x")); err == nil {
+		t.Error("stageWrite accepted an out-of-tree path, want refusal")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(out), "evil")); err == nil {
 		t.Error("containment guard breached: an evil file was written outside --out")
@@ -468,7 +472,7 @@ func (cyclicFS) Walk(func(fileEntry, func() (io.ReadCloser, error)) error) error
 // TestDoubleStarDepthBound: a pathologically deep (here: endless) tree
 // terminates instead of recursing without bound (PR #70 review).
 func TestDoubleStarDepthBound(t *testing.T) {
-	got := matchPrimaries(cyclicFS{}, "start/**/f.txt")
+	got := matchPrimaries(cyclicFS{}, "start/**/f.txt", noError(t))
 	if len(got) == 0 || len(got) > 70 {
 		t.Fatalf("depth-bounded expansion returned %d entries", len(got))
 	}
@@ -488,6 +492,15 @@ func TestSanitizeComponent(t *testing.T) {
 	} {
 		if got := sanitizeComponent(in); got != want {
 			t.Fatalf("sanitize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// noError fails a test in which a file is there and cannot be read.
+func noError(t *testing.T) func(string, error) {
+	return func(p string, err error) {
+		if err != nil && !errors.Is(err, iofs.ErrNotExist) {
+			t.Errorf("%s: %v", p, err)
 		}
 	}
 }

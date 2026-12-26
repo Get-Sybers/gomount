@@ -3,6 +3,7 @@ package hfsplus
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
@@ -29,7 +30,7 @@ func (f *FS) lookup(p string) (*catRec, string, error) {
 	for _, comp := range strings.Split(strings.TrimPrefix(clean, "/"), "/") {
 		dir := f.dirID(cur)
 		if dir == 0 {
-			return nil, "", fmt.Errorf("%s: not a directory", clean)
+			return nil, "", fmt.Errorf("%s: not a directory: %w", clean, fs.ErrNotExist)
 		}
 		var next *catRec
 		err := f.scanDir(dir, func(r *catRec) bool {
@@ -43,7 +44,7 @@ func (f *FS) lookup(p string) (*catRec, string, error) {
 			return nil, "", err
 		}
 		if next == nil {
-			return nil, "", fmt.Errorf("%s: no such file or directory", clean)
+			return nil, "", fmt.Errorf("%s: %w", clean, fs.ErrNotExist)
 		}
 		cur = next
 	}
@@ -232,7 +233,7 @@ func (f *FS) ReadDir(dir string) ([]fsx.Entry, error) {
 	}
 	id := f.dirID(r)
 	if id == 0 {
-		return nil, fmt.Errorf("%s: not a directory", clean)
+		return nil, fmt.Errorf("%s: not a directory: %w", clean, fs.ErrNotExist)
 	}
 	var out []fsx.Entry
 	err = f.scanDir(id, func(c *catRec) bool {

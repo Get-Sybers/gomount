@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
@@ -626,7 +627,7 @@ func (f *FS) lookup(p string) (*inode, string, error) {
 	}
 	for _, comp := range strings.Split(strings.TrimPrefix(clean, "/"), "/") {
 		if cur.mode&sIFMT != sIFDIR {
-			return nil, "", fmt.Errorf("%s: not a directory", clean)
+			return nil, "", fmt.Errorf("%s: not a directory: %w", clean, fs.ErrNotExist)
 		}
 		ents, err := f.readDirents(cur)
 		if err != nil {
@@ -640,7 +641,7 @@ func (f *FS) lookup(p string) (*inode, string, error) {
 			}
 		}
 		if next == 0 {
-			return nil, "", fmt.Errorf("%s: no such file or directory", clean)
+			return nil, "", fmt.Errorf("%s: %w", clean, fs.ErrNotExist)
 		}
 		if cur, err = f.inode(next); err != nil {
 			return nil, "", err
@@ -655,7 +656,7 @@ func (f *FS) ReadDir(dir string) ([]fsx.Entry, error) {
 		return nil, err
 	}
 	if in.mode&sIFMT != sIFDIR {
-		return nil, fmt.Errorf("%s: not a directory", clean)
+		return nil, fmt.Errorf("%s: not a directory: %w", clean, fs.ErrNotExist)
 	}
 	ents, err := f.readDirents(in)
 	if err != nil {

@@ -114,14 +114,17 @@ summary_schema:
 outputs:
   stream: >-
     stdout: a tar archive, one regular-file entry per volume file (entry name
-    = the file's volume path; with --all every entry — directories and
+    = the file's volume path; on NTFS a further name of a file that is in the
+    tar is a hard link to it; with --all every entry — directories and
     symlinks too — carrying uid/gid/mode and the access/change times, so the
     tar extracts into a browsable root), or one JSON object per file with
-    --jsonl; of an ordinary archive the rows cover every member of every type
+    --jsonl (on NTFS with link_of for a further name: the path of the row with
+    its content); of an ordinary archive the rows cover every member of every type
     and add format, nesting, stored_name, outcome (encrypted | truncated |
     corrupt | unsupported | limit) and detail, with a row of type archive for
-    an archive not read to its end; stderr: one summary line (files, bytes,
-    errors; for an archive also format, members and the errors by outcome)
+    an archive not read to its end; stderr: one summary line (files, links on
+    NTFS, bytes, errors; for an archive also format, members and the errors by
+    outcome)
   materialise: >-
     <out>/<volume-path> at mode 0400 per pulled file (+ named siblings with
     --siblings), residue/<kind>/<id>/<volume-path> with --residue,

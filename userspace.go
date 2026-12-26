@@ -14,6 +14,7 @@ package main
 import (
 	"archive/tar"
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -42,18 +43,21 @@ type fileEntry struct {
 	MFTID   string   // MFT/inode identity, rendered so the CLI is agnostic to its form
 	Deleted bool     // an unallocated (unlinked/deleted) entry
 	Streams []string // named alternate data streams on this file, if any
+	LinkOf  string   // for a further name of a file, the path a walk told of it first (NTFS)
+	Err     error    // why nothing but the name is known: its record cannot be read (NTFS)
 
 	Btime time.Time // created (crtime)
 	Mtime time.Time // file-altered (modified)
 	Ctime time.Time // metadata changed
 	Atime time.Time // file-accessed
 
+	Nlink uint32 // how many names the file has
+
 	// the POSIX side (fsx backends; zero on NTFS)
 	UID        uint32
 	GID        uint32
 	Mode       uint32
 	Inode      uint64
-	Nlink      uint32
 	LinkTarget string // symlink target, unfollowed
 }
 
@@ -61,7 +65,8 @@ type fileEntry struct {
 // ntfsbind adapter satisfies it over a real image; the test stub satisfies it in
 // memory. Open opens a file (or, via a "path:stream" suffix, a named ADS). Walk
 // streams every regular file to fn with a lazy opener, returning a *walkPartial
-// when the backend skipped unreadable records.
+// when the backend skipped unreadable records. ReadDir returns what it could list
+// beside such an error. The error for a path that is not there is fs.ErrNotExist.
 type volumeFS interface {
 	ReadDir(dir string) ([]fileEntry, error)
 	Stat(p string) (fileEntry, error)
@@ -124,9 +129,6 @@ func runLs(argv []string) int {
 // (and marked) only when showDeleted is set.
 func listDir(w io.Writer, fsys volumeFS, dir string, long, showDeleted bool) error {
 	entries, err := fsys.ReadDir(dir)
-	if err != nil {
-		return err
-	}
 	sortEntries(entries)
 	for _, e := range entries {
 		if e.Deleted && !showDeleted {
@@ -134,7 +136,7 @@ func listDir(w io.Writer, fsys volumeFS, dir string, long, showDeleted bool) err
 		}
 		lsLines(w, e, long)
 	}
-	return nil
+	return err
 }
 
 // lsLines writes the entry and its ADS lines, long or short.
@@ -234,6 +236,9 @@ func printStat(w io.Writer, e fileEntry) {
 	}
 	fmt.Fprintf(w, "Size:       %d\n", e.Size)
 	fmt.Fprintf(w, "MFTId:      %s\n", e.MFTID)
+	if e.Nlink > 1 && !e.IsDir {
+		fmt.Fprintf(w, "Links:      %d\n", e.Nlink)
+	}
 	if e.Deleted {
 		fmt.Fprintln(w, "Deleted:    true")
 	}
@@ -283,7 +288,6 @@ func treeDir(w io.Writer, fsys volumeFS, dir string, depth, maxDepth int, prefix
 	entries, err := fsys.ReadDir(dir)
 	if err != nil {
 		fmt.Fprintf(w, "%s[unreadable: %v]\n", prefix, err)
-		return nil
 	}
 	sortEntries(entries)
 	for _, e := range entries {
@@ -291,7 +295,7 @@ func treeDir(w io.Writer, fsys volumeFS, dir string, depth, maxDepth int, prefix
 		for _, s := range e.Streams {
 			fmt.Fprintf(w, "%s%s\n", prefix, e.Name+":"+s)
 		}
-		if e.IsDir && (maxDepth < 0 || depth < maxDepth) {
+		if e.IsDir && e.Err == nil && (maxDepth < 0 || depth < maxDepth) {
 			if err := treeDir(w, fsys, path.Join(dir, e.Name), depth+1, maxDepth, prefix+"  "); err != nil {
 				return err
 			}
@@ -460,12 +464,15 @@ type streamRecord struct {
 	// (a regular file carries no type, so the default rows are unchanged)
 	Type       string `json:"type,omitempty"`
 	LinkTarget string `json:"link_target,omitempty"`
+	// a further name of a file (NTFS): the path of the row before with its content
+	LinkOf string `json:"link_of,omitempty"`
 	*archiveRecord
 }
 
 // streamSummary is the one-line stderr summary printed when a stream finishes.
 type streamSummary struct {
 	Files  int   `json:"files"`
+	Links  int   `json:"links,omitempty"` // further names of these files (NTFS)
 	Bytes  int64 `json:"bytes"`
 	Errors int   `json:"errors"`
 	// an ordinary archive only: its format, the members walked, and Errors by
@@ -526,7 +533,8 @@ func runStream(argv []string) int {
 // line when jsonl is set. It keeps going past a per-file error, counting it, and
 // returns the running totals. Memory is bounded — files stream through, never
 // buffered whole. A backend that skipped unreadable records (walkPartial) folds
-// into Errors rather than failing.
+// into Errors rather than failing. A further name of a file that went out already
+// is a hard link in the tar, and has LinkOf in its row.
 //
 // With all set the walk is the whole tree (treeWalker): every directory and
 // symlink goes out too — the filter applies to files only, so the tree they
@@ -541,6 +549,7 @@ func streamVolume(w, errOut io.Writer, fsys volumeFS, filter string, jsonl, all 
 		tw = tar.NewWriter(w)
 	}
 	enc := json.NewEncoder(w)
+	sent := map[string]string{} // of a file with several names: the first one it has, and the one it went out under
 
 	visit := func(e fileEntry, open func() (io.ReadCloser, error)) error {
 		kind := entryKind(e, open)
@@ -550,23 +559,36 @@ func streamVolume(w, errOut io.Writer, fsys volumeFS, filter string, jsonl, all 
 		if kind == "file" && !matchGlob(filter, e.Path) {
 			return nil
 		}
+		first := cmp.Or(e.LinkOf, e.Path)
+		link := sent[first]
 		if jsonl {
-			rec := streamRecord{Path: e.Path, Size: e.Size, Mtime: tsCol(e.Mtime), MFTID: e.MFTID}
+			rec := streamRecord{Path: e.Path, Size: e.Size, Mtime: tsCol(e.Mtime), MFTID: e.MFTID, LinkOf: link}
 			if kind != "file" {
 				rec.Type, rec.LinkTarget = kind, e.LinkTarget
 			}
 			if err := enc.Encode(rec); err != nil {
 				return err // a stdout write failure is fatal to the stream
 			}
-			if kind == "file" {
+			switch {
+			case link != "":
+				sum.Links++
+			case kind == "file":
 				sum.Files++
 				sum.Bytes += e.Size
+				if e.Nlink > 1 {
+					sent[first] = e.Path
+				}
 			}
 			return nil
 		}
 		var n int64
 		var err error
 		switch {
+		case link != "":
+			err = tw.WriteHeader(&tar.Header{
+				Typeflag: tar.TypeLink, Name: strings.TrimPrefix(e.Path, "/"),
+				Linkname: strings.TrimPrefix(link, "/"), Mode: 0o400, ModTime: e.Mtime,
+			})
 		case kind != "file":
 			err = tarNode(tw, e, kind)
 		case all:
@@ -579,9 +601,15 @@ func streamVolume(w, errOut io.Writer, fsys volumeFS, filter string, jsonl, all 
 			fmt.Fprintf(errOut, "gomount stream: %s: %v\n", e.Path, err)
 			return nil
 		}
-		if kind == "file" {
+		switch {
+		case link != "":
+			sum.Links++
+		case kind == "file":
 			sum.Files++
 			sum.Bytes += n
+			if e.Nlink > 1 {
+				sent[first] = e.Path
+			}
 		}
 		return nil
 	}
@@ -614,8 +642,9 @@ func streamVolume(w, errOut io.Writer, fsys volumeFS, filter string, jsonl, all 
 
 // tarFile writes one file into the tar stream and returns the bytes declared.
 // The entry is read-only (mode 0400). The body is written to exactly the entry's
-// reported size — over-long content is truncated by the LimitReader and a short
-// stream is zero-padded — so one odd file cannot desynchronise the tar stream.
+// reported size — over-long content is truncated by the LimitReader, and a short
+// stream or one that cannot be read to its end is zero-padded — so one odd file
+// cannot desynchronise the tar stream.
 func tarFile(tw *tar.Writer, open func() (io.ReadCloser, error), e fileEntry) (int64, error) {
 	r, err := open()
 	if err != nil {
@@ -631,16 +660,7 @@ func tarFile(tw *tar.Writer, open func() (io.ReadCloser, error), e fileEntry) (i
 	if err := tw.WriteHeader(hdr); err != nil {
 		return 0, err
 	}
-	written, err := io.Copy(tw, io.LimitReader(r, e.Size))
-	if err != nil {
-		return written, err
-	}
-	if written < e.Size {
-		if perr := padZeros(tw, e.Size-written); perr != nil {
-			return written, perr
-		}
-	}
-	return e.Size, nil
+	return e.Size, tarBody(tw, r, e.Size)
 }
 
 // entryKind classifies a walked entry for the stream: "dir", "symlink",
@@ -720,16 +740,15 @@ func tarEntry(tw *tar.Writer, open func() (io.ReadCloser, error), e fileEntry, h
 	if err := tw.WriteHeader(hdr); err != nil {
 		return 0, err
 	}
-	written, err := io.Copy(tw, io.LimitReader(r, e.Size))
-	if err != nil {
-		return written, err
-	}
-	if written < e.Size {
-		if perr := padZeros(tw, e.Size-written); perr != nil {
-			return written, perr
-		}
-	}
-	return e.Size, nil
+	return e.Size, tarBody(tw, r, e.Size)
+}
+
+// tarBody writes the size bytes that a header has announced. The error of a file that
+// cannot be read to its end comes once zeros stand for the rest, without which the tar
+// would take no other file.
+func tarBody(tw *tar.Writer, r io.Reader, size int64) error {
+	written, err := io.Copy(tw, io.LimitReader(r, size))
+	return cmp.Or(padZeros(tw, size-written), err)
 }
 
 // padZeros writes n zero bytes to w in bounded chunks (never allocating n).
@@ -781,6 +800,9 @@ func typeCol(e fileEntry) string {
 }
 
 func nameCol(e fileEntry) string {
+	if e.Err != nil {
+		return fmt.Sprintf("%s  (unreadable: %v)", e.Name, e.Err)
+	}
 	if e.Deleted {
 		return e.Name + "  (deleted)"
 	}

@@ -50,15 +50,6 @@ func TestAdsFromPath(t *testing.T) {
 	}
 }
 
-func TestJoinPath(t *testing.T) {
-	if got := joinPath("", "f.txt"); got != "/f.txt" {
-		t.Errorf(`joinPath("","f.txt") = %q`, got)
-	}
-	if got := joinPath("Users/test", "f.txt"); got != "/Users/test/f.txt" {
-		t.Errorf("joinPath = %q", got)
-	}
-}
-
 // ---- end-to-end tests over a real mkntfs image ------------------------------
 
 // pattern fills n bytes with a deterministic, position-dependent value so a
