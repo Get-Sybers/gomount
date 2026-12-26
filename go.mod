@@ -13,6 +13,7 @@ require (
 	github.com/pierrec/lz4/v4 v4.2.0
 	github.com/stangelandcl/ppmd v0.1.1
 	github.com/ulikunitz/xz v0.5.18
+	golang.org/x/sys v0.51.0
 	www.velocidex.com/golang/go-ntfs v0.2.1
 )
 
@@ -27,6 +28,5 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	go4.org v0.0.0-20260112195520-a5071408f32f // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

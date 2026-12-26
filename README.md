@@ -259,6 +259,10 @@ it re-execs itself with `CLONE_NEWUSER|CLONE_NEWNS` (the pure-Go equivalent of
 `unshare -U -m -r`), or honours a user namespace it is already running inside.
 No `CAP_SYS_ADMIN`, no loop device, no `--privileged`; the mount needs only
 `/dev/fuse` and a kernel that permits unprivileged user namespaces.
+In a namespace that an ordinary user made, the kernel forbids `ntfs-3g` to drop its
+supplementary groups, and `ntfs-3g` does not mount without that. So gomount starts it
+there under a seccomp filter that answers this one call with success. The groups it
+keeps are the caller's own.
 
 The Go binary is static (CGO off). The `mount` verb execs the host's `ntfs-3g`
 and its `fusermount3` helper (it never links `libntfs-3g`), so a host running
@@ -351,9 +355,10 @@ checkout.
   whole phase keeps the mount visible to the `ls`/`stat`/`umount` that
   follow. `--no-self-unshare` tells gomount the script already owns a
   suitable userns. Exit 3 = the environment cannot provide unprivileged
-  FUSE (an environment report says why — not a gomount bug); the unprivileged
-  recipe is `unshare -U -m -r bash test/mount-test.sh` on a host with
-  `/dev/fuse`, `fuse3` and `ntfs-3g`.
+  FUSE (an environment report says why — not a gomount bug). It needs a host
+  with `/dev/fuse`, `fuse3` and `ntfs-3g`, and a mountpoint the caller may write
+  to: `MNT="$HOME/ntfs" bash test/mount-test.sh`. CI runs it, every week too:
+  a new `ntfs-3g` can break the mount without any change here.
 - **`userspace-test.sh`** proves the pure-userspace path (`ls`/`cat`/`stat`/
   `stream` straight from the in-process parser): no mount, no FUSE, no
   separate process, no privilege — a parser bug is a Go panic, never host

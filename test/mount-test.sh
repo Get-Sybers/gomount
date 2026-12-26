@@ -10,7 +10,7 @@ set -u -o pipefail
 
 # ----------------------------------------------------------------------------- config
 GOMOUNT_BIN="${GOMOUNT_BIN:-gomount}"
-WORK="${WORK:-/work}" # writable scratch (also holds the image)
+WORK="${WORK:-/tmp/gomount-test}" # writable scratch (also holds the image)
 IMG="${IMG:-$WORK/ntfs.img}"
 MNT="${MNT:-/mnt/ntfs}"
 SECTORS="${SECTORS:-40960}" # 40960 * 512 = 20 MiB superfloppy
@@ -174,7 +174,7 @@ mount_phase() {
     sed 's/^/[mount-test]   /' /tmp/ls.log
   else
     fail "B: ls -la $MNT failed:"
-    cat /tmp/ls.log >&2
+    cat /tmp/ls.log /tmp/gomount.log >&2
     "$GOMOUNT_BIN" umount --mount-point "$MNT" 2>/dev/null
     return 2
   fi

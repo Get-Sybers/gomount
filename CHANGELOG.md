@@ -6,6 +6,19 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-26
+
+### Fixed
+
+- **`gomount mount` works in a user namespace that an ordinary user made**, which is how it is meant
+  to be used. `ntfs-3g` drops its supplementary groups once it has mounted. The kernel forbids that
+  there, and `ntfs-3g` 2022.10.3 (Debian 12 and 13, Ubuntu 24.04) then gave the mount up: the
+  mountpoint answered "Transport endpoint is not connected". gomount starts `ntfs-3g` under a seccomp
+  filter there that answers this one call with success. 0.4.0, 0.6.0 and 0.6.1 all fail. No other
+  verb uses `ntfs-3g`.
+- The two integration tests ran nowhere: they wrote to `/work`, which no ordinary user can create.
+  They write below `/tmp` now, and CI runs both.
+
 ## [0.6.1] - 2026-12-26
 
 ### Changed

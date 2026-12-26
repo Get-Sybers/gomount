@@ -12,7 +12,7 @@ set -u -o pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODULE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)" # the gomount Go module root
 GOMOUNT_BIN="${GOMOUNT_BIN:-}"             # empty => discover or build below
-WORK="${WORK:-/work}"                      # writable scratch (also holds the image)
+WORK="${WORK:-/tmp/gomount-test}"          # writable scratch (also holds the image)
 IMG="${IMG:-$WORK/ntfs.img}"
 SECTORS="${SECTORS:-40960}" # 40960 * 512 = 20 MiB superfloppy
 SECTOR_SIZE="${SECTOR_SIZE:-512}"
