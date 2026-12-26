@@ -4,8 +4,8 @@
 # (.golangci.yml, .shellcheckrc, .editorconfig and the files in .github/), so a
 # linter change is a reviewed diff here.
 #
-# Order: `changes`, `lint` and `docs` run first; `go` runs only after lint and
-# docs pass, unless `changes` said that nothing it depends on changed;
+# Order: `changes`, `lint` and `docs` run first; `go` and `mount` run only after
+# lint and docs pass, unless `changes` said that nothing they depend on changed;
 # `verdict` holds every job to what the plan asked of it; `all_green`, the one
 # status check the ruleset requires, passes on that verdict.
 # After a merge, `release` tags and releases the version CHANGELOG.md names,
@@ -56,12 +56,13 @@ jobs:
         .github/.pre-commit-config.yaml
         *testdata/*
         materialise-sets.yml
+        test/mount-test.sh
+        test/userspace-test.sh
       # What the Go gate does not depend on: configuration the lint tier reads
       # on every event, and the local tools. `make conform` and the scripts
       # behind it are for a developer's machine; the lint tier checks their
       # style, and no CI job runs them.
       # contract.yml is the contract DX_DFIR drives the tool by; no Go file reads it.
-      # test/*.sh are the two integration scripts for a host with mkntfs and /dev/fuse.
       not-needed: |
         .editorconfig
         .gitattributes
@@ -75,8 +76,6 @@ jobs:
         Makefile
         scripts/*
         contract.yml
-        test/mount-test.sh
-        test/userspace-test.sh
 
   lint:
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@v0.5.0
@@ -106,6 +105,45 @@ jobs:
     permissions:
       contents: read
 
+  # The verbs against a real NTFS image, and the mount against the distribution's
+  # ntfs-3g, which no Go test starts.
+  mount:
+    name: mount and userspace tests
+    needs:
+      - changes
+      - lint
+      - docs
+    if: needs.changes.outputs.run != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      GOMOUNT_BIN: ${{ github.workspace }}/gomount
+      MNT: ${{ github.workspace }}/ntfs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Ubuntu takes the capabilities away from an ordinary user's namespace.
+      - name: Install ntfs-3g and allow user namespaces
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yq fuse3 ntfs-3g
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: go build -o "$GOMOUNT_BIN" .
+      - name: Read an NTFS image in userspace
+        run: bash test/userspace-test.sh
+      - name: Mount an NTFS image without privilege
+        run: bash test/mount-test.sh
+
   verdict:
     if: ${{ always() }}
     needs:
@@ -113,13 +151,14 @@ jobs:
       - lint
       - docs
       - go
+      - mount
     uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@v0.5.0
     permissions:
       contents: none
     with:
       results: ${{ toJSON(needs) }}
-      # Only a plan that said `false` lets the gate off.
-      not-needed: ${{ needs.changes.outputs.run == 'false' && 'go' || '' }}
+      # Only a plan that said `false` lets the gates off.
+      not-needed: ${{ needs.changes.outputs.run == 'false' && 'go mount' || '' }}
 
   all_green:
     name: all_green
