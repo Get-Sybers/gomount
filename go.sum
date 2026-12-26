@@ -1,5 +1,5 @@
-github.com/Get-Sybers/gopinfo v0.8.0 h1:16rBrfwysMwB0Vpvp4lkUPA4z13qaZFiPwIOEnDwo+M=
-github.com/Get-Sybers/gopinfo v0.8.0/go.mod h1:oYuVAeea9D7/yT5WcFwEnzPmdysUdQ6Omu2dI/+cLtE=
+github.com/Get-Sybers/gopinfo v0.8.1 h1:9PUuIqLOJGUISpdgLiTJQAr+e1jUv6VVVcAjm689JjY=
+github.com/Get-Sybers/gopinfo v0.8.1/go.mod h1:oYuVAeea9D7/yT5WcFwEnzPmdysUdQ6Omu2dI/+cLtE=
 github.com/Velocidex/go-ewf v0.0.0-20260301075014-ed09cb7887b6 h1:cQlOHhEsxORLNodH/1nQ7Hmtx39L9y3Cf84u/72IOZQ=
 github.com/Velocidex/go-ewf v0.0.0-20260301075014-ed09cb7887b6/go.mod h1:IcxqNLAHspbh8umTGC1zDxZVzkEkTRqtawbg7VFzzFQ=
 github.com/Velocidex/json v0.0.0-20220224052537-92f3c0326e5a h1:AeXPUzhU0yhID/v5JJEIkjaE85ASe+Vh4Kuv1RSLL+4=

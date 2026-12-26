@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   changes:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@v0.8.0
     permissions:
       contents: read
     with:
@@ -78,7 +78,7 @@ jobs:
         contract.yml
 
   lint:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@v0.8.0
     permissions:
       contents: read
     with:
@@ -90,7 +90,7 @@ jobs:
       skip-hooks: no-commit-to-branch,markdownlint-cli2,golangci-lint-config-verify,golangci-lint-fmt,golangci-lint-full
 
   docs:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@v0.8.0
     permissions:
       contents: read
 
@@ -101,7 +101,7 @@ jobs:
       - docs
     # Runs unless the plan said in so many words that it is not needed.
     if: needs.changes.outputs.run != 'false'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@v0.8.0
     permissions:
       contents: read
 
@@ -152,7 +152,7 @@ jobs:
       - docs
       - go
       - mount
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@v0.8.0
     permissions:
       contents: none
     with:
@@ -182,6 +182,6 @@ jobs:
     needs:
       - all_green
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@v0.5.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@v0.8.0
     permissions:
       contents: write
