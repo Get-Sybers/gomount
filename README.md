@@ -26,7 +26,8 @@ trailer is simply a raw image.
 
 The **userspace backend** parses filesystems in-process and mounts nothing:
 no FUSE, no kernel driver, no privilege. NTFS is read with
-[go-ntfs](https://www.velocidex.com/golang/go-ntfs); the Linux filesystems —
+[go-ntfs](https://www.velocidex.com/golang/go-ntfs) behind
+[`ntfsguard`](ntfsguard) ([below](#ntfs)); the Linux filesystems —
 **ext2/3/4, XFS v5 and vfat** — and the Mac filesystems — **APFS** and
 **HFS+/HFSX** — with gomount's own clean-room [`fsx`](fsx) backends
 (docs/linux §5.1), and every verb resolves ONE volume stack first
@@ -86,6 +87,27 @@ collection carries their targets' content, or nothing where a target lay
 outside the mount point. An interrupted collection indexes as far as it
 goes, and `identify` says so (`collection.truncated`). The package is
 [`uac`](uac).
+
+### NTFS
+
+go-ntfs takes the numbers in a file record as they are, and reads only part of
+what NTFS had to describe in many pieces. [`ntfsguard`](ntfsguard) stands between
+the two. It takes out of a record what no volume can hold, reads every piece of a
+file and of a folder's index, and unpacks compressed files with
+[`lznt1`](lznt1). Files that Windows has packed one by one (CompactOS, or
+`compact.exe /exe`) read as they were, by [`wof`](wof) with [`xpress`](xpress) and
+[`lzx`](lzx); the packed form is still there as `<file>:WofCompressedData`. Other
+programs that read NTFS can use all of these packages.
+
+- A file with several names (hard links) is there under each of them. `stream`
+  sends its content once: a further name is a hard link in the tar, and has
+  `link_of` in its row with `--jsonl`.
+- What cannot be read is told for the file it belongs to: by `ls` beside the name,
+  by `stream` in the count of errors (exit 2), by `materialise` as `partial`
+  (exit 3). A file that is damaged in the middle has zeros there in the tar.
+- A name that would lead out of its folder, such as `..\..\a`, has `_` for what is
+  special in it and the number of its record behind it: `.._.._a#25`. So has the
+  second of two files to which a folder gives one name.
 
 ### Archives
 
@@ -305,7 +327,7 @@ the `mount` verb additionally needs `--device /dev/fuse`.
 
 ## Output
 
-- `stream`: a tar archive on stdout, one regular-file entry per volume file (entry name = the file's volume path), or one JSON object per file with `--jsonl` (per member, whatever its type, for an [archive](#archives)); one JSON summary line on stderr.
+- `stream`: a tar archive on stdout, one regular-file entry per volume file (entry name = the file's volume path; on NTFS a further name of a file that is in the tar already is a hard link to it), or one JSON object per file with `--jsonl` (per member, whatever its type, for an [archive](#archives)); one JSON summary line on stderr.
 - `materialise`: `<out>/<volume-path>` at mode `0400` per pulled file, `residue/<kind>/<id>/<volume-path>` with `--residue`, plus `<out>/materialise.jsonl` with `--manifest`; ONE JSON summary line on stdout (`tool, subtool, version, status, inputs, processed, skipped, failed, records, outputs, exit, started, duration_s`, the batch contract every DX_DFIR lane gates on).
 - `mount`: a read-only NTFS mount at `--mount-point` held in the foreground until `umount`.
 - `ls`/`cat`/`stat`/`tree`/`browse`: the listing or bytes on stdout.

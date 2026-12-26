@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Get-Sybers/gomount/lzx"
 	"github.com/Get-Sybers/gopinfo/fileformat"
 )
 
@@ -422,13 +423,17 @@ func (s *cabStream) start() io.Reader {
 		if window < 15 || window > 21 {
 			return errReader{failf(fileformat.Corrupt, "cab: a 2^%d LZX window", window)}
 		}
-		z := newLZX(uint(window))
+		z := lzx.New(uint(window))
 		return &blockReader{next: func() ([]byte, error) {
 			b, size, err := s.block()
 			if err != nil {
 				return nil, err
 			}
-			return z.frame(b, size)
+			out, err := z.Next(b, size)
+			if err != nil {
+				err = failf(fileformat.Corrupt, "cab: %v", err)
+			}
+			return out, err
 		}}
 	case 2:
 		window := s.folder.method >> 8 & 0x1f

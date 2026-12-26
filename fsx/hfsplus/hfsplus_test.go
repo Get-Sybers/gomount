@@ -9,7 +9,9 @@ package hfsplus
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"io"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +122,7 @@ func TestStatAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// errors
-	if _, err := f.Stat("/nope"); err == nil || !strings.Contains(err.Error(), "no such file") {
+	if _, err := f.Stat("/nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing: %v", err)
 	}
 	if _, err := f.Stat("/hosts/x"); err == nil || !strings.Contains(err.Error(), "not a directory") {

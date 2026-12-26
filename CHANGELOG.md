@@ -6,12 +6,64 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+**Read the disk images of Windows systems again.** Files that Windows compresses came out
+wrong or as zeros, and it does that by itself: with event logs, registry snapshots and
+crash dumps, and with its own programs. On a public sample disk of a Windows 10 laptop 107
+of 141 event logs were empty and 30,562 files, 9.8 GB, were nothing but zeros. Nothing said
+so. The Linux and Mac filesystems are not affected.
+
 ### Added
 
+- **A file with several names is there under each of them**, on NTFS as on the other
+  filesystems. It was there under the one that its record has first, so a hard link could
+  take an artefact out of the place where a set looks for it. In the tar of `stream` a
+  further name is a hard link, and its row in `--jsonl` has `link_of`; the summary counts
+  them as `links`. `stat` tells how many names a file has.
+- Packages for other programs: [`ntfsguard`](ntfsguard), which reads NTFS through go-ntfs
+  safely and whole, [`wof`](wof) for the files that Windows has packed one by one, and the
+  decompressors [`lznt1`](lznt1), [`xpress`](xpress) and [`lzx`](lzx), the last of which was
+  a part of the cabinet reader.
+- **Fuzz tests** for each of them, and for a whole volume with changes in what says where
+  things are: the walk ends, every file has a path of its own that leads to it, and content
+  of the size that is told, or an error.
 - **The practices of the [OpenSSF](https://openssf.org/).** Its Scorecard runs every
   week and shows what it finds under *Security, Code scanning*. `SECURITY.md` says by
   when a report is answered, and GitHub's form for a private report is switched on. The
   scan reads a clone, because GitHub's archive of this repository leaves out `.github/`.
+
+### Changed
+
+- **`materialise` tells when an artefact is there and cannot be read**, and ends as
+  `partial` (exit 3). A set passed over it as if it were not there.
+- gopinfo is v0.8.0 (was v0.7.1). Nothing gomount uses of it changed.
+
+### Fixed
+
+What was missing from an NTFS volume, without a word:
+
+- **Files that Windows has packed one by one were zeros** from the first byte to the last:
+  its own programs (CompactOS), those of some installers, and whatever a user gives to
+  `compact.exe /c /exe:lzx`. That needs no rights beyond the file's, and no YARA rule found
+  such a program.
+- **Compressed files came out wrong where 64 KB or more of them are empty.** The empty
+  stretch was left out, and what came behind it was in the wrong place. A file with nothing
+  but such a stretch behind its first 64 KB, as most event logs are, was empty.
+- A file in more than 21 pieces ended after those, or after the first piece that was one
+  cluster long.
+- Of a large folder whose index is in several pieces only the names in the first were
+  listed.
+- Of two files whose names differ only in large and small letters, one could not be opened.
+
+What a damaged or crafted volume could do:
+
+- **One file record of 1 KB ended gomount** with all memory gone, or with a panic.
+- A file that could not be read in the middle broke the tar of `stream`: no file behind it
+  was in it. It has zeros now for what could not be read, and is counted as an error.
+- A name such as `..\..\a` led out of its folder. It has `_` for what is special in it now,
+  and the number of its record behind it: `.._.._a#25`. So has the second of two files that
+  a folder gives one name.
 
 ## [0.6.2] - 2026-12-26
 

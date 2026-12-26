@@ -3,7 +3,7 @@ module github.com/Get-Sybers/gomount
 go 1.27.5
 
 require (
-	github.com/Get-Sybers/gopinfo v0.7.1
+	github.com/Get-Sybers/gopinfo v0.8.0
 	github.com/Velocidex/go-ewf v0.0.0-20260301075014-ed09cb7887b6
 	github.com/Velocidex/yaml/v2 v2.2.8
 	github.com/bodgit/sevenzip v1.6.5

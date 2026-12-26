@@ -8,6 +8,7 @@ package uac
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
@@ -183,10 +184,10 @@ func (f *FS) Info() fsx.Info {
 func (f *FS) ReadDir(dir string) ([]fsx.Entry, error) {
 	n := f.t.lookup(dir)
 	if n == nil {
-		return nil, fmt.Errorf("%s: no such file or directory", dir)
+		return nil, fmt.Errorf("%s: %w", dir, fs.ErrNotExist)
 	}
 	if !n.isDir() {
-		return nil, fmt.Errorf("%s: not a directory", dir)
+		return nil, fmt.Errorf("%s: not a directory: %w", dir, fs.ErrNotExist)
 	}
 	children := n.sortedChildren()
 	out := make([]fsx.Entry, 0, len(children))
@@ -200,7 +201,7 @@ func (f *FS) ReadDir(dir string) ([]fsx.Entry, error) {
 func (f *FS) Stat(p string) (fsx.Entry, error) {
 	n := f.t.lookup(p)
 	if n == nil {
-		return fsx.Entry{}, fmt.Errorf("%s: no such file or directory", p)
+		return fsx.Entry{}, fmt.Errorf("%s: %w", p, fs.ErrNotExist)
 	}
 	return n.entry(), nil
 }
@@ -210,7 +211,7 @@ func (f *FS) Stat(p string) (fsx.Entry, error) {
 func (f *FS) Open(p string) (io.ReadCloser, error) {
 	n := f.t.lookup(p)
 	if n == nil {
-		return nil, fmt.Errorf("%s: no such file or directory", p)
+		return nil, fmt.Errorf("%s: %w", p, fs.ErrNotExist)
 	}
 	if n.isDir() {
 		return nil, fmt.Errorf("%s: is a directory", p)

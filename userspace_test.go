@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"strings"
 	"testing"
@@ -29,13 +30,13 @@ func (s *stubFS) Stat(p string) (fileEntry, error) {
 	if e, ok := s.stats[p]; ok {
 		return e, nil
 	}
-	return fileEntry{}, fmt.Errorf("stub: %q not found", p)
+	return fileEntry{}, fmt.Errorf("stub: %q: %w", p, fs.ErrNotExist)
 }
 
 func (s *stubFS) Open(p string) (io.ReadCloser, error) {
 	b, ok := s.files[p]
 	if !ok {
-		return nil, fmt.Errorf("stub: %q not found", p)
+		return nil, fmt.Errorf("stub: %q: %w", p, fs.ErrNotExist)
 	}
 	return io.NopCloser(bytes.NewReader(b)), nil
 }

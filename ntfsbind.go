@@ -33,6 +33,9 @@ func entryToFile(e ntfsfs.Entry) fileEntry {
 		MFTID:   strconv.FormatInt(e.MFTID, 10),
 		Deleted: e.Deleted,
 		Streams: e.Streams,
+		Nlink:   uint32(e.Links),
+		LinkOf:  e.LinkOf,
+		Err:     e.Err,
 		Btime:   e.Btime,
 		Mtime:   e.Mtime,
 		Ctime:   e.Ctime,
@@ -42,14 +45,20 @@ func entryToFile(e ntfsfs.Entry) fileEntry {
 
 func (a ntfsFS) ReadDir(dir string) ([]fileEntry, error) {
 	entries, err := a.fs.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]fileEntry, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, entryToFile(e))
 	}
-	return out, nil
+	return out, partial(err)
+}
+
+// partial makes the error of a read that skipped something the one the verbs know.
+func partial(err error) error {
+	var we *ntfsfs.WalkErrors
+	if errors.As(err, &we) {
+		return &walkPartial{count: we.Count, msg: we.Error()}
+	}
+	return err
 }
 
 func (a ntfsFS) Stat(p string) (fileEntry, error) {
@@ -66,12 +75,7 @@ func (a ntfsFS) Open(p string) (io.ReadCloser, error) { return a.fs.Open(p) }
 // *ntfsfs.WalkErrors for skipped records) to the volumeFS callback and the
 // CLI-local walkPartial the stream verb understands.
 func (a ntfsFS) Walk(fn func(e fileEntry, open func() (io.ReadCloser, error)) error) error {
-	err := a.fs.Walk(func(e ntfsfs.Entry, open func() (io.ReadCloser, error)) error {
+	return partial(a.fs.Walk(func(e ntfsfs.Entry, open func() (io.ReadCloser, error)) error {
 		return fn(entryToFile(e), open)
-	})
-	var we *ntfsfs.WalkErrors
-	if errors.As(err, &we) {
-		return &walkPartial{count: we.Count, msg: we.Error()}
-	}
-	return err
+	}))
 }

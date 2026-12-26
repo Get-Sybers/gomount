@@ -14,9 +14,11 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -214,10 +216,19 @@ func runMaterialise(argv []string) int {
 
 	// Resolve every selector to a de-duplicated, path-sorted set of volume files.
 	targets := newTargetSet()
-	for _, name := range sets {
-		resolveSet(fsys, catalogue[name], *siblings, targets)
-	}
 	walkErrs := 0
+	seen := map[string]bool{} // several sets can name one file
+	missed := func(p string, err error) {
+		if err == nil || errors.Is(err, iofs.ErrNotExist) || seen[p] {
+			return // no volume has every artefact
+		}
+		seen[p] = true
+		fmt.Fprintf(os.Stderr, "gomount materialise: %s: %v\n", p, err)
+		walkErrs++
+	}
+	for _, name := range sets {
+		resolveSet(fsys, catalogue[name], *siblings, targets, missed)
+	}
 	for _, glob := range selects {
 		if err := resolveSelect(fsys, glob, targets); err != nil {
 			// A partial walk still yields what it could read; surface it so the
@@ -305,7 +316,7 @@ func runMaterialise(argv []string) int {
 		if files > 0 {
 			sum.Processed = 1
 		}
-		sum.Failures = []framework.Failure{{Item: fs.Arg(0), Error: fmt.Sprintf("%d file(s) failed to copy or walk (see stderr)", errCount+walkErrs)}}
+		sum.Failures = []framework.Failure{{Item: fs.Arg(0), Error: fmt.Sprintf("%d file(s) failed to read, copy or walk (see stderr)", errCount+walkErrs)}}
 		return finish("partial", 3)
 	case files == 0:
 		return finish("nothing", 1)
@@ -345,17 +356,20 @@ func (t *targetSet) sorted() []fileEntry {
 // resolveSet resolves one artefact set: every primary pattern, plus (when
 // siblings is set) each primary's named siblings from the SAME parent directory.
 // A primary or sibling that does not exist is skipped best-effort, so a set that
-// matches nothing is not an error.
-func resolveSet(fsys volumeFS, set artefactSet, siblings bool, targets *targetSet) {
+// matches nothing is not an error. Whatever else keeps one from being read goes to
+// missed.
+func resolveSet(fsys volumeFS, set artefactSet, siblings bool, targets *targetSet, missed func(p string, err error)) {
 	for _, pattern := range set.Primaries {
-		for _, primary := range matchPrimaries(fsys, pattern) {
+		for _, primary := range matchPrimaries(fsys, pattern, missed) {
 			targets.add(primary)
 			if !siblings {
 				continue
 			}
 			for _, suffix := range set.Siblings {
 				siblingPath := path.Join(path.Dir(primary.Path), primary.Name+suffix)
-				if s, err := fsys.Stat(siblingPath); err == nil && !s.IsDir {
+				s, err := fsys.Stat(siblingPath)
+				missed(siblingPath, err)
+				if err == nil && !s.IsDir {
 					targets.add(s)
 				}
 			}
@@ -383,32 +397,41 @@ func resolveSelect(fsys volumeFS, glob string, targets *targetSet) error {
 // user profile and "...\SUM\*.mdb" across every database. A "**" component
 // matches zero or more directory levels: "var/log/**" pulls a whole tree,
 // "home/*/.ssh/**" every user's key material. Directories, and paths that do
-// not exist, yield nothing.
-func matchPrimaries(fsys volumeFS, pattern string) []fileEntry {
+// not exist, yield nothing. missed gets every other error, and nil for none.
+func matchPrimaries(fsys volumeFS, pattern string, missed func(p string, err error)) []fileEntry {
 	norm := strings.Trim(strings.ReplaceAll(pattern, "\\", "/"), "/")
 	if norm == "" {
 		return nil
 	}
 	comps := strings.Split(norm, "/")
 	var out []fileEntry
+	take := func(p string) {
+		e, err := fsys.Stat(p)
+		missed(p, err)
+		if err == nil && !e.IsDir {
+			out = append(out, e)
+		}
+	}
+	list := func(dir string) []fileEntry {
+		entries, err := fsys.ReadDir(dir) // what could be read comes beside the error
+		missed(dir, err)
+		return entries
+	}
 	var walk func(dir string, idx, depth int)
 	var collectAll func(dir string, depth int)
 	collectAll = func(dir string, depth int) {
 		if depth > 64 {
 			return
 		}
-		entries, err := fsys.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
+		for _, e := range list(dir) {
 			child := path.Join(dir, e.Name)
-			if e.IsDir {
+			switch {
+			case e.Err != nil:
+				missed(child, e.Err)
+			case e.IsDir:
 				collectAll(child, depth+1)
-				continue
-			}
-			if se, err := fsys.Stat(child); err == nil && !se.IsDir {
-				out = append(out, se)
+			default:
+				take(child)
 			}
 		}
 	}
@@ -424,12 +447,8 @@ func matchPrimaries(fsys volumeFS, pattern string) []fileEntry {
 				return
 			}
 			walk(dir, idx+1, depth) // ** matches zero levels
-			entries, err := fsys.ReadDir(dir)
-			if err != nil {
-				return
-			}
-			for _, e := range entries {
-				if e.IsDir {
+			for _, e := range list(dir) {
+				if e.IsDir && e.Err == nil {
 					walk(path.Join(dir, e.Name), idx, depth+1) // and one more level
 				}
 			}
@@ -438,32 +457,24 @@ func matchPrimaries(fsys volumeFS, pattern string) []fileEntry {
 		if !hasGlobMeta(comp) {
 			child := path.Join(dir, comp)
 			if last {
-				if e, err := fsys.Stat(child); err == nil && !e.IsDir {
-					out = append(out, e)
-				}
+				take(child)
 				return
 			}
 			walk(child, idx+1, depth)
 			return
 		}
-		entries, err := fsys.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
+		for _, e := range list(dir) {
 			if ok, _ := path.Match(strings.ToLower(comp), strings.ToLower(e.Name)); !ok {
 				continue
 			}
-			if last {
-				if !e.IsDir {
-					if se, err := fsys.Stat(path.Join(dir, e.Name)); err == nil && !se.IsDir {
-						out = append(out, se)
-					}
-				}
-				continue
-			}
-			if e.IsDir {
-				walk(path.Join(dir, e.Name), idx+1, depth+1)
+			child := path.Join(dir, e.Name)
+			switch {
+			case e.Err != nil:
+				missed(child, e.Err)
+			case e.IsDir && !last:
+				walk(child, idx+1, depth+1)
+			case !e.IsDir && last:
+				take(child)
 			}
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
@@ -122,7 +123,7 @@ func (a *Archive) lookup(p string) (*node, error) {
 	}
 	for c := range strings.SplitSeq(clean, "/") {
 		if cur = cur.children[c]; cur == nil {
-			return nil, fmt.Errorf("%s: no such file or directory", p)
+			return nil, fmt.Errorf("%s: %w", p, fs.ErrNotExist)
 		}
 	}
 	return cur, nil
@@ -147,7 +148,7 @@ func (f *FS) ReadDir(dir string) ([]fsx.Entry, error) {
 		return nil, err
 	}
 	if !n.isDir() {
-		return nil, fmt.Errorf("%s: not a directory", dir)
+		return nil, fmt.Errorf("%s: not a directory: %w", dir, fs.ErrNotExist)
 	}
 	out := make([]fsx.Entry, 0, len(n.children))
 	for _, c := range n.children {
