@@ -1,18 +1,25 @@
 ---
-# Dependabot (build-and-test.md §2.1, §6): weekly, grouped pull requests, a
+# Dependabot (build-and-test.md §2.1, §6): grouped pull requests, and a
 # seven-day cooldown after every upstream release. Two pin sets live here: the
-# BalrogsGate release tag in .github/workflows/ci.yml, raised in every `uses:`
-# line together, and the Go modules in go.mod. Nothing lands unless
-# `all_green` passes and the owner approves.
+# BalrogsGate release tag in .github/workflows/, raised in every `uses:` line
+# together, and the Go modules in go.mod. BalrogsGate and the modules of
+# Get-Sybers are taken without the cooldown, BalrogsGate the day after its
+# release. Nothing lands unless `all_green` passes and the owner approves.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     cooldown:
       default-days: 7
+      exclude:
+        - Get-Sybers/BalrogsGate*
     groups:
+      # BalrogsGate at once, every `uses:` line together.
+      balrogsgate:
+        patterns:
+          - Get-Sybers/BalrogsGate*
       github-actions:
         patterns:
           - "*"
@@ -23,6 +30,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      exclude:
+        - github.com/Get-Sybers/*
     groups:
       go-modules:
         patterns:

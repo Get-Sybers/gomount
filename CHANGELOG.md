@@ -6,6 +6,15 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+### Changed
+
+- gopinfo is v0.7.1 (was v0.5.1). Nothing gomount uses of it changed.
+- CI calls BalrogsGate v0.5.0, which holds this repository to BalrogsGate's latest release.
+  Dependabot takes that release the next day, and the modules of Get-Sybers without its
+  seven days of waiting.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added
@@ -261,7 +270,8 @@ this and the earlier tags.
 
 ## [0.1.0] - 2026-09-28
 
-[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Get-Sybers/gomount/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Get-Sybers/gomount/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Get-Sybers/gomount/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Get-Sybers/gomount/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Get-Sybers/gomount/compare/v0.4.0...v0.4.1
