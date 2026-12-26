@@ -10,7 +10,8 @@ All notable changes are documented here, following
 
 - **The practices of the [OpenSSF](https://openssf.org/).** Its Scorecard runs every
   week and shows what it finds under *Security, Code scanning*. `SECURITY.md` says by
-  when a report is answered, and GitHub's form for a private report is switched on.
+  when a report is answered, and GitHub's form for a private report is switched on. The
+  scan reads a clone, because GitHub's archive of this repository leaves out `.github/`.
 
 ## [0.6.2] - 2026-12-26
 
